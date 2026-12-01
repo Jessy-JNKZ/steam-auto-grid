@@ -27,7 +27,7 @@ from tkinter import filedialog, messagebox
 from PIL import Image
 
 # Version et dépôt GitHub pour l'auto-updater
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.1.4"
 GITHUB_REPO = "Jessy-JNKZ/steam-auto-grid"
 GITHUB_API_LATEST = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases"
@@ -100,6 +100,7 @@ STRINGS = {
         "grid_logo": "Logo (PNG)",
         "grid_header": "Grande couverture",
         "no_preview": "Aucun aperçu\n(Cliquer pour choisir)",
+        "loading_preview": "Chargement...",
         "not_available": "Non disponible\n(Cliquer pour choisir)",
         "local_custom_tag": " [Local]",
         "select_img_dialog": "Choisir une image personnalisée",
@@ -186,6 +187,7 @@ STRINGS = {
         "grid_logo": "Logo (PNG)",
         "grid_header": "Header Capsule",
         "no_preview": "No preview\n(Click to pick file)",
+        "loading_preview": "Loading...",
         "not_available": "Unavailable\n(Click to pick file)",
         "local_custom_tag": " [Local]",
         "select_img_dialog": "Select a custom artwork image",
@@ -244,7 +246,6 @@ def detect_system_language() -> str:
     """Détecte automatiquement la langue de Windows ('fr' si francophone, sinon 'en')."""
     try:
         lang_id = ctypes.windll.kernel32.GetUserDefaultUILanguage()
-        # Primary language ID 0x0C = LANG_FRENCH
         if (lang_id & 0x3FF) == 0x0C:
             return "fr"
     except Exception:
@@ -308,7 +309,6 @@ class AutoUpdater:
 
     @staticmethod
     def download_and_replace_exe(exe_url: str, progress_callback=None):
-        """Télécharge le nouvel .exe et génère un script de remplacement isolé de l'environnement PyInstaller."""
         current_exe = Path(sys.executable).resolve()
         temp_dir = Path(tempfile.gettempdir())
         new_exe = temp_dir / f"Steam-Auto-Grid-update-{int(time.time())}.exe"
@@ -598,7 +598,6 @@ class SteamBackend:
 
     @staticmethod
     def neutralize_steam_appid_txt(game_dir: Path) -> int:
-        """Renomme steam_appid.txt en steam_appid.txt.bak pour éviter l'erreur Steam Cloud à la fermeture."""
         renamed = 0
         for root, dirs, files in os.walk(game_dir):
             depth = Path(root).relative_to(game_dir).parts
@@ -632,8 +631,86 @@ class SteamBackend:
         return data.get("items", [])[:6]
 
     @staticmethod
+    def resolve_hashed_steam_assets(appid: str) -> dict[str, str]:
+        """Résout les URLs hashées (600x900, hero, logo, header) via SteamCMD PICS API + Steam Store."""
+        resolved: dict[str, str] = {}
+        base_cdn = f"https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/{appid}"
+
+        # 1. API SteamCMD (expose common.library_assets_full avec les hashes exacts de la bibliothèque Steam)
+        try:
+            r = requests.get(f"https://api.steamcmd.net/v1/info/{appid}", timeout=6)
+            if r.status_code == 200:
+                app_info = r.json().get("data", {}).get(str(appid), {})
+                common = app_info.get("common", {})
+                assets_full = common.get("library_assets_full", {})
+
+                mapping = {
+                    "library_capsule": "library_600x900.jpg",
+                    "library_hero": "library_hero.jpg",
+                    "library_logo": "logo.png",
+                    "library_header": "header.jpg",
+                }
+                for pics_key, target_fname in mapping.items():
+                    asset_block = assets_full.get(pics_key, {})
+                    if not isinstance(asset_block, dict):
+                        continue
+                    img_dict = asset_block.get("image", {})
+                    if isinstance(img_dict, dict):
+                        rel_path = (
+                            img_dict.get("french")
+                            or img_dict.get("english")
+                            or next(iter(img_dict.values()), "")
+                        )
+                        if rel_path:
+                            resolved[target_fname] = f"{base_cdn}/{rel_path.lstrip('/')}"
+        except Exception:
+            pass
+
+        # 2. Secours via store.steampowered.com/api/appdetails pour header.jpg
+        if "header.jpg" not in resolved:
+            try:
+                r = requests.get(f"https://store.steampowered.com/api/appdetails?appids={appid}", timeout=6)
+                if r.status_code == 200:
+                    entry = r.json().get(str(appid), {})
+                    if entry.get("success"):
+                        header_url = entry.get("data", {}).get("header_image", "")
+                        if header_url:
+                            resolved["header.jpg"] = header_url.split("?")[0]
+            except Exception:
+                pass
+
+        return resolved
+
+    @staticmethod
+    def download_steam_artwork_bytes(
+        appid: str,
+        filename: str,
+        resolved_map: dict[str, str] | None = None,
+    ) -> bytes | None:
+        """Tente le téléchargement via URL hashée résolue puis sur les deux CDN classiques Steam."""
+        urls: list[str] = []
+        if resolved_map and filename in resolved_map:
+            urls.append(resolved_map[filename])
+
+        urls.extend([
+            f"https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/{appid}/{filename}",
+            f"https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}/{filename}",
+        ])
+
+        if filename == "library_600x900.jpg":
+            urls.append(f"https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/{appid}/library_capsule.jpg")
+
+        for url in urls:
+            try:
+                r = requests.get(url, timeout=6)
+                if r.status_code == 200 and r.content:
+                    return r.content
+            except Exception:
+                continue
+        return None
+
+    @staticmethod
     def extract_exe_icon_image(exe_path: Path, size: int = 256) -> Image.Image | None:
-        """Extrait l'icône haute résolution embarquée dans un exécutable Windows via Win32 API."""
         try:
             user32 = ctypes.windll.user32
             gdi32 = ctypes.windll.gdi32
@@ -709,15 +786,10 @@ class SteamBackend:
         clienticon_hash: str = "",
         custom_cover_path: Path | None = None,
     ) -> Path:
-        """
-        Génère `{non_steam_id}_icon.ico` et `{non_steam_id}_icon.jpg` (256x256)
-        depuis le clienticon officiel Steam ou l'icône haute résolution de l'.exe.
-        """
         ico_target = grid_dir / f"{non_steam_id}_icon.ico"
         jpg_target = grid_dir / f"{non_steam_id}_icon.jpg"
         pil_icon: Image.Image | None = None
 
-        # 1. Tente le clienticon officiel Steam si disponible
         if clienticon_hash and appid.isdigit():
             url = f"https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps/{appid}/{clienticon_hash}.ico"
             try:
@@ -727,11 +799,9 @@ class SteamBackend:
             except Exception:
                 pil_icon = None
 
-        # 2. Sinon extrait l'icône 256x256 embarquée dans l'.exe
         if pil_icon is None:
             pil_icon = SteamBackend.extract_exe_icon_image(exe_path, 256)
 
-        # 3. Fallback depuis la couverture personnalisée si fournie
         if pil_icon is None and custom_cover_path and custom_cover_path.exists():
             try:
                 src = Image.open(custom_cover_path).convert("RGBA")
@@ -904,6 +974,10 @@ class App(ctk.CTk):
 
         self._apply_window_icon()
 
+        # Image transparente 1x1 pour effacer proprement un CTkLabel sans déclencher d'erreur image=None
+        blank_pil = Image.new("RGBA", (1, 1), (0, 0, 0, 0))
+        self._empty_img = ctk.CTkImage(light_image=blank_pil, dark_image=blank_pil, size=(1, 1))
+
         self.steam_path = SteamBackend.get_steam_path()
         self.user_dir = SteamBackend.get_active_userdata(self.steam_path) if self.steam_path else None
         self.game_dir: Path | None = None
@@ -916,10 +990,14 @@ class App(ctk.CTk):
 
         self.vr_var = ctk.BooleanVar(value=False)
         self.cloud_fix_var = ctk.BooleanVar(value=False)
-        self.vr_badge_mode: str | None = None  # "local" | "store" | None
+        self.vr_badge_mode: str | None = None
 
         self._autocomplete_after_id = None
+        self._appid_after_id = None
         self._autocomplete_popup: ctk.CTkToplevel | None = None
+        self._preview_request_id: int = 0
+        self._last_loaded_appid: str = ""
+        self._programmatic_appid_update: bool = False
 
         self._build_ui()
         self._apply_language()
@@ -932,6 +1010,19 @@ class App(ctk.CTk):
     def t(self, key: str, **kwargs) -> str:
         text = STRINGS.get(self.lang, STRINGS["en"]).get(key, key)
         return text.format(**kwargs) if kwargs else text
+
+    def _set_appid_programmatically(self, new_appid: str):
+        """Met à jour le champ Steam AppID sans redéclencher les événements KeyRelease/FocusOut."""
+        self._programmatic_appid_update = True
+        if self._appid_after_id:
+            self.after_cancel(self._appid_after_id)
+            self._appid_after_id = None
+        try:
+            self.appid_entry.delete(0, "end")
+            self.appid_entry.insert(0, new_appid)
+            self._last_loaded_appid = new_appid
+        finally:
+            self.after(50, lambda: setattr(self, "_programmatic_appid_update", False))
 
     def _apply_window_icon(self):
         for name in ("icon_win.ico", "icon.ico"):
@@ -992,7 +1083,6 @@ class App(ctk.CTk):
         )
         self.subtitle_lbl.pack(anchor="w")
 
-        # Contrôles à droite du header : Langue FR/EN, Update, Badge Steam
         self.lang_switch = ctk.CTkSegmentedButton(
             header,
             values=["FR", "EN"],
@@ -1132,6 +1222,8 @@ class App(ctk.CTk):
             border_color=CARD_BORDER,
         )
         self.appid_entry.pack(side="left", padx=(0, 10))
+        self.appid_entry.bind("<KeyRelease>", self._on_appid_key_release)
+        self.appid_entry.bind("<FocusOut>", self._on_appid_commit)
         self.appid_entry.bind("<Return>", self._on_appid_enter_key)
 
         self.results_combo = ctk.CTkComboBox(
@@ -1145,7 +1237,6 @@ class App(ctk.CTk):
         )
         self.results_combo.pack(side="left", fill="x", expand=True)
 
-        # Ligne Options de lancement + Collections (Tags)
         row_extra = ctk.CTkFrame(card_id, fg_color="transparent")
         row_extra.pack(fill="x", padx=16, pady=(0, 8))
 
@@ -1170,7 +1261,6 @@ class App(ctk.CTk):
         )
         self.tags_entry.pack(side="left")
 
-        # Ligne VR Checkbox + Badge
         row_vr = ctk.CTkFrame(card_id, fg_color="transparent")
         row_vr.pack(fill="x", padx=16, pady=(0, 6))
 
@@ -1193,7 +1283,6 @@ class App(ctk.CTk):
         )
         self.vr_badge.pack(side="right")
 
-        # Ligne Neutralisation optionnelle steam_appid.txt
         row_cloud = ctk.CTkFrame(card_id, fg_color="transparent")
         row_cloud.pack(fill="x", padx=16, pady=(0, 12))
 
@@ -1252,7 +1341,7 @@ class App(ctk.CTk):
             )
             col.pack(side="left", fill="both", expand=True, padx=6, pady=8)
 
-            lbl_img = ctk.CTkLabel(col, text="", text_color=TEXT_MUTED, height=116, cursor="hand2")
+            lbl_img = ctk.CTkLabel(col, image=self._empty_img, text="", text_color=TEXT_MUTED, height=116, cursor="hand2")
             lbl_img.pack(expand=True, padx=4, pady=(6, 2))
 
             lbl_cap = ctk.CTkLabel(
@@ -1357,13 +1446,13 @@ class App(ctk.CTk):
             suffix = self.t("local_custom_tag") if self.custom_artworks[idx] else ""
             cap_lbl.configure(text=f"■ {self.t(gkey)}{suffix}")
             if self.preview_refs[idx] is None:
-                img_lbl.configure(text=self.t("no_preview"))
+                img_lbl.configure(image=self._empty_img, text=self.t("no_preview"))
 
         self.status_lbl.configure(text=self.t("status_ready"), text_color=TEXT_MUTED)
         self.btn_inject.configure(text=self.t("inject_btn"))
         self.dev_lbl.configure(text=self.t("credits"))
 
-    # --- Autocomplétion & Raccourcis Clavier (Entrée / Tab) ---
+    # --- Autocomplétion & Raccourcis Clavier (Entrée / Tab / AppID) ---
     def _on_name_key_release(self, event):
         if event.keysym in {"Return", "Tab", "Escape", "Up", "Down", "Left", "Right", "Shift_L", "Shift_R", "Control_L", "Control_R"}:
             if event.keysym == "Escape":
@@ -1385,13 +1474,34 @@ class App(ctk.CTk):
         self._trigger_search()
         return "break"
 
+    def _on_appid_key_release(self, event):
+        if self._programmatic_appid_update:
+            return
+        if event.keysym in {"Return", "Tab", "Escape", "Up", "Down", "Left", "Right", "Shift_L", "Shift_R", "Control_L", "Control_R"}:
+            return
+        if self._appid_after_id:
+            self.after_cancel(self._appid_after_id)
+        self._appid_after_id = self.after(450, lambda: self._on_appid_commit(force=False))
+
     def _on_appid_enter_key(self, event):
         self._close_autocomplete()
-        appid = self.appid_entry.get().strip()
-        if appid.isdigit():
-            self._sync_official_app_details(appid, update_name=True)
-            self._load_previews()
+        if self._appid_after_id:
+            self.after_cancel(self._appid_after_id)
+        self._on_appid_commit(force=True)
         return "break"
+
+    def _on_appid_commit(self, event=None, force: bool = False):
+        if self._programmatic_appid_update:
+            return
+        appid = self.appid_entry.get().strip()
+        if not appid.isdigit():
+            return
+        if not force and appid == self._last_loaded_appid:
+            return
+        self._last_loaded_appid = appid
+        self.cached_clienticon_hash = ""
+        self._sync_official_app_details(appid, update_name=True)
+        self._reset_and_load_previews()
 
     def _on_name_tab_key(self, event):
         if self.search_results:
@@ -1460,10 +1570,10 @@ class App(ctk.CTk):
         self._close_autocomplete()
         name = item["name"]
         appid = str(item["id"])
+        self.cached_clienticon_hash = ""
         self.name_entry.delete(0, "end")
         self.name_entry.insert(0, name)
-        self.appid_entry.delete(0, "end")
-        self.appid_entry.insert(0, appid)
+        self._set_appid_programmatically(appid)
         self.results_combo.set(f"{name} (ID: {appid})")
         self.status_lbl.configure(text=self.t("match_found_status", name=name, id=appid), text_color=ACCENT_GREEN)
         self._sync_official_app_details(appid, update_name=False)
@@ -1635,8 +1745,7 @@ class App(ctk.CTk):
 
         local_id, source_file = SteamBackend.detect_local_appid(folder)
         if local_id:
-            self.appid_entry.delete(0, "end")
-            self.appid_entry.insert(0, local_id)
+            self._set_appid_programmatically(local_id)
             self.status_lbl.configure(text=self.t("local_id_found", file=source_file, id=local_id), text_color=ACCENT_GREEN)
             self._sync_official_app_details(local_id, update_name=True)
             self._reset_and_load_previews()
@@ -1655,6 +1764,8 @@ class App(ctk.CTk):
             clienticon_hash = details.get("clienticon", "")
 
             def apply_details():
+                if self.appid_entry.get().strip() != appid:
+                    return
                 if clienticon_hash:
                     self.cached_clienticon_hash = clienticon_hash
                 if update_name and official_name:
@@ -1706,10 +1817,10 @@ class App(ctk.CTk):
 
         first_name = items[0]["name"]
         first_id = str(items[0]["id"])
+        self.cached_clienticon_hash = ""
         self.name_entry.delete(0, "end")
         self.name_entry.insert(0, first_name)
-        self.appid_entry.delete(0, "end")
-        self.appid_entry.insert(0, first_id)
+        self._set_appid_programmatically(first_id)
         self.status_lbl.configure(text=self.t("match_found_status", name=first_name, id=first_id), text_color=ACCENT_GREEN)
         self._sync_official_app_details(first_id, update_name=False)
         self._reset_and_load_previews()
@@ -1719,10 +1830,10 @@ class App(ctk.CTk):
         if m:
             selected_name = m.group(1).strip()
             selected_id = m.group(2)
+            self.cached_clienticon_hash = ""
             self.name_entry.delete(0, "end")
             self.name_entry.insert(0, selected_name)
-            self.appid_entry.delete(0, "end")
-            self.appid_entry.insert(0, selected_id)
+            self._set_appid_programmatically(selected_id)
             self._sync_official_app_details(selected_id, update_name=False)
             self._reset_and_load_previews()
 
@@ -1731,16 +1842,25 @@ class App(ctk.CTk):
         if not appid.isdigit():
             return
 
-        urls = [
-            f"https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}/library_600x900.jpg",
-            f"https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}/library_hero.jpg",
-            f"https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}/logo.png",
-            f"https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}/header.jpg",
+        self._preview_request_id += 1
+        req_id = self._preview_request_id
+
+        # Utilise _empty_img (jamais image=None) pour éviter l'exception interne de CustomTkinter
+        for idx, lbl in enumerate(self.preview_labels):
+            if not (self.custom_artworks[idx] and self.custom_artworks[idx].exists()):
+                lbl.configure(image=self._empty_img, text=self.t("loading_preview"))
+
+        filenames = [
+            "library_600x900.jpg",
+            "library_hero.jpg",
+            "logo.png",
+            "header.jpg",
         ]
 
         def worker():
+            resolved_map = SteamBackend.resolve_hashed_steam_assets(appid)
             loaded = []
-            for idx, (url, size) in enumerate(zip(urls, self.grid_sizes)):
+            for idx, (fname, size) in enumerate(zip(filenames, self.grid_sizes)):
                 if self.custom_artworks[idx] and self.custom_artworks[idx].exists():
                     try:
                         pil_img = Image.open(self.custom_artworks[idx])
@@ -1748,24 +1868,28 @@ class App(ctk.CTk):
                         continue
                     except Exception:
                         pass
-                try:
-                    r = requests.get(url, timeout=6)
-                    r.raise_for_status()
-                    pil_img = Image.open(BytesIO(r.content))
-                    loaded.append(ctk.CTkImage(light_image=pil_img, dark_image=pil_img, size=size))
-                except Exception:
-                    loaded.append(None)
-            self.after(0, lambda: self._render_previews(loaded))
+                raw_bytes = SteamBackend.download_steam_artwork_bytes(appid, fname, resolved_map=resolved_map)
+                if raw_bytes:
+                    try:
+                        pil_img = Image.open(BytesIO(raw_bytes))
+                        loaded.append(ctk.CTkImage(light_image=pil_img, dark_image=pil_img, size=size))
+                        continue
+                    except Exception:
+                        pass
+                loaded.append(None)
+            self.after(0, lambda: self._render_previews(req_id, loaded))
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _render_previews(self, images):
+    def _render_previews(self, req_id: int, images):
+        if req_id != self._preview_request_id:
+            return
         self.preview_refs = images
         for lbl, img in zip(self.preview_labels, images):
-            if img:
+            if img is not None:
                 lbl.configure(image=img, text="")
             else:
-                lbl.configure(image=None, text=self.t("not_available"))
+                lbl.configure(image=self._empty_img, text=self.t("not_available"))
 
     def _start_injection(self):
         if not self.steam_path or not self.user_dir:
@@ -1828,16 +1952,17 @@ class App(ctk.CTk):
                     SteamBackend.register_steamvr_app(self.steam_path, non_steam_id, app_name, exe_path)
 
                 self.after(0, lambda: self.status_lbl.configure(text=self.t("status_downloading_art"), text_color=ACCENT_BLUE))
+                resolved_map = SteamBackend.resolve_hashed_steam_assets(appid)
                 assets = [
-                    (f"https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}/library_600x900.jpg", f"{non_steam_id}p.jpg"),
-                    (f"https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}/library_hero.jpg", f"{non_steam_id}_hero.jpg"),
-                    (f"https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}/logo.png", f"{non_steam_id}_logo.png"),
-                    (f"https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}/header.jpg", f"{non_steam_id}.jpg"),
+                    ("library_600x900.jpg", f"{non_steam_id}p.jpg"),
+                    ("library_hero.jpg", f"{non_steam_id}_hero.jpg"),
+                    ("logo.png", f"{non_steam_id}_logo.png"),
+                    ("header.jpg", f"{non_steam_id}.jpg"),
                 ]
 
                 ok_count = 0
-                for idx, (url, filename) in enumerate(assets):
-                    target_path = grid_dir / filename
+                for idx, (steam_fname, target_fname) in enumerate(assets):
+                    target_path = grid_dir / target_fname
                     local_override = custom_files[idx]
                     if local_override and local_override.exists():
                         try:
@@ -1846,13 +1971,13 @@ class App(ctk.CTk):
                             continue
                         except Exception:
                             pass
-                    try:
-                        r = requests.get(url, timeout=8)
-                        r.raise_for_status()
-                        target_path.write_bytes(r.content)
-                        ok_count += 1
-                    except Exception:
-                        pass
+                    raw_bytes = SteamBackend.download_steam_artwork_bytes(appid, steam_fname, resolved_map=resolved_map)
+                    if raw_bytes:
+                        try:
+                            target_path.write_bytes(raw_bytes)
+                            ok_count += 1
+                        except Exception:
+                            pass
 
                 if neutralize_cloud and self.game_dir:
                     SteamBackend.neutralize_steam_appid_txt(self.game_dir)
