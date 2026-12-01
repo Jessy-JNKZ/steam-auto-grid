@@ -8,9 +8,9 @@ import re
 import sys
 import json
 import time
+import zlib
 import ctypes
 import struct
-import random
 import shutil
 import winreg
 import tempfile
@@ -26,7 +26,7 @@ from tkinter import filedialog, messagebox
 from PIL import Image
 
 # Version et dépôt GitHub pour l'auto-updater
-APP_VERSION = "1.0.4"
+APP_VERSION = "1.0.6"
 GITHUB_REPO = "Jessy-JNKZ/steam-auto-grid"
 GITHUB_API_LATEST = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases"
@@ -47,6 +47,22 @@ ACCENT_GREEN_HOVER = "#00CC2D"
 ACCENT_ORANGE = "#FF8C00"   # Carré 3
 ACCENT_PURPLE = "#A820FF"   # Carré 4
 TEXT_MUTED = "#8A94A6"
+
+# Dossiers techniques génériques à ignorer pour déduire le nom du jeu
+GENERIC_SUBFOLDERS = {
+    "win64",
+    "win32",
+    "binaries",
+    "shipping",
+    "x64",
+    "x86",
+    "release",
+    "retail",
+    "bin",
+    "game",
+    "build",
+    "windowsnoeditor",
+}
 
 
 def get_resource_path(filename: str) -> Path:
@@ -115,7 +131,6 @@ class AutoUpdater:
                         if progress_callback and total > 0:
                             progress_callback(int(downloaded * 100 / total))
 
-        # Nettoie les variables héritées de PyInstaller pour éviter l'erreur Failed to load Python DLL
         clean_env = os.environ.copy()
         for key in list(clean_env.keys()):
             if key.upper().startswith("_MEI") or key.upper() in {
@@ -263,13 +278,59 @@ class SteamBackend:
             subprocess.Popen([str(steam_exe)], creationflags=subprocess.CREATE_NO_WINDOW)
 
     @staticmethod
+    def infer_game_name(folder: Path) -> str:
+        """
+        Déduit le véritable nom du jeu même si l'utilisateur sélectionne un sous-dossier
+        technique comme `D:\\Split Fiction\\Split\\Binaries\\Win64`.
+        """
+        parts = list(folder.parts)
+        if parts and len(parts[0]) <= 3 and ":" in parts[0]:
+            parts = parts[1:]
+
+        if not parts:
+            return folder.name
+
+        lower_parts = [p.lower() for p in parts]
+        if "binaries" in lower_parts:
+            bin_idx = lower_parts.index("binaries")
+            if bin_idx >= 2:
+                return parts[bin_idx - 2]
+            if bin_idx >= 1:
+                return parts[bin_idx - 1]
+
+        for part in reversed(parts):
+            if part.lower() not in GENERIC_SUBFOLDERS:
+                return part
+
+        return folder.name
+
+    @staticmethod
     def scan_executables(game_dir: Path) -> list[Path]:
-        ignore = re.compile(r"(unins|setup|redist|crash|unity|dxweb|vc_redist)", re.IGNORECASE)
-        return [p for p in game_dir.glob("*.exe") if not ignore.search(p.name)]
+        """Scanne les exécutables à la racine et dans les sous-dossiers Binaries/Win64 si présents."""
+        ignore = re.compile(
+            r"(unins|setup|redist|crash|unity|dxweb|vc_redist|ueprereq|easyanticheat|battleye)",
+            re.IGNORECASE,
+        )
+        direct = [p for p in game_dir.glob("*.exe") if not ignore.search(p.name)]
+        if direct:
+            return direct
+
+        found: list[Path] = []
+        for root, dirs, files in os.walk(game_dir):
+            depth = Path(root).relative_to(game_dir).parts
+            if len(depth) > 3:
+                dirs[:] = []
+                continue
+            for f in files:
+                if f.lower().endswith(".exe") and not ignore.search(f):
+                    found.append(Path(root) / f)
+
+        found.sort(key=lambda p: (0 if "shipping" in p.name.lower() or p.parent.name.lower() == "win64" else 1, len(p.parts)))
+        return found
 
     @staticmethod
     def detect_local_vr(game_dir: Path) -> bool:
-        if re.search(r"\bvr\b", game_dir.name, re.IGNORECASE):
+        if re.search(r"\bvr\b", SteamBackend.infer_game_name(game_dir), re.IGNORECASE):
             return True
 
         vr_markers = {"openvr_api.dll", "openxr_loader.dll", "ovrplugin.dll", "libovr64_1.dll"}
@@ -287,24 +348,29 @@ class SteamBackend:
         return False
 
     @staticmethod
-    def check_steam_api_vr(appid: str) -> bool:
+    def fetch_steam_app_details(appid: str) -> dict:
+        """Récupère le nom officiel du jeu et sa compatibilité VR via l'API Steam Store."""
         if not appid.isdigit():
-            return False
+            return {}
         try:
-            url = f"https://store.steampowered.com/api/appdetails?appids={appid}&filters=categories"
+            url = f"https://store.steampowered.com/api/appdetails?appids={appid}&l=french"
             resp = requests.get(url, timeout=6)
             resp.raise_for_status()
             data = resp.json()
-            app_data = data.get(str(appid), {})
-            if app_data.get("success"):
-                categories = app_data.get("data", {}).get("categories", [])
+            app_entry = data.get(str(appid), {})
+            if app_entry.get("success"):
+                app_data = app_entry.get("data", {})
+                official_name = app_data.get("name", "").strip()
+                categories = app_data.get("categories", [])
                 vr_cat_ids = {53, 54, 402}
-                for cat in categories:
-                    if cat.get("id") in vr_cat_ids or "vr" in cat.get("description", "").lower():
-                        return True
+                is_vr = any(
+                    cat.get("id") in vr_cat_ids or "vr" in cat.get("description", "").lower()
+                    for cat in categories
+                )
+                return {"name": official_name, "is_vr": is_vr}
         except Exception:
             pass
-        return False
+        return {}
 
     @staticmethod
     def detect_local_appid(game_dir: Path) -> tuple[str | None, str | None]:
@@ -343,6 +409,12 @@ class SteamBackend:
         return data.get("items", [])[:6]
 
     @staticmethod
+    def compute_valve_shortcut_id(exe_path: Path, app_name: str) -> int:
+        """Calcule l'identifiant déterministe CRC32 officiel utilisé par Valve pour les raccourcis non-Steam."""
+        payload = (f'"{exe_path}"' + app_name).encode("utf-8")
+        return (zlib.crc32(payload) | 0x80000000) & 0xFFFFFFFF
+
+    @staticmethod
     def inject_shortcut(user_dir: Path, app_name: str, exe_path: Path, is_vr: bool = False) -> int:
         config_dir = user_dir / "config"
         config_dir.mkdir(parents=True, exist_ok=True)
@@ -362,7 +434,7 @@ class SteamBackend:
                 return existing_id
 
         next_idx = len(re.findall(b"\x02appid\x00", raw))
-        non_steam_id = (random.getrandbits(31) | 0x80000000) & 0xFFFFFFFF
+        non_steam_id = SteamBackend.compute_valve_shortcut_id(exe_path, app_name)
 
         def vdf_str(k: str, v: str) -> bytes:
             return b"\x01" + k.encode("utf-8") + b"\x00" + v.encode("utf-8") + b"\x00"
@@ -386,7 +458,7 @@ class SteamBackend:
         entry += vdf_int("Devkit", 0)
         entry += vdf_str("DevkitGameID", "")
         entry += vdf_int("DevkitOverrideAppID", 0)
-        entry += vdf_int("LastPlayTime", 0)
+        entry += vdf_int("LastPlayTime", int(time.time()))
         entry += vdf_str("FlatpakAppID", "")
         entry += b"\x00tags\x00\x08"
         entry += b"\x08"
@@ -468,7 +540,6 @@ class App(ctk.CTk):
         self.minsize(830, 745)
         self.configure(fg_color=BG_DARK)
 
-        # Application de l'icône sur la fenêtre et la barre des tâches Windows
         self._apply_window_icon()
 
         self.steam_path = SteamBackend.get_steam_path()
@@ -691,7 +762,7 @@ class App(ctk.CTk):
         )
         self.vr_badge.pack(side="right")
 
-        # --- Carte 3 : Aperçu des 4 visuels (aux 4 couleurs de l'icône) ---
+        # --- Carte 3 : Aperçu des 4 visuels ---
         card_prev = ctk.CTkFrame(self, fg_color=CARD_BG, corner_radius=12, border_width=1, border_color=CARD_BORDER)
         card_prev.pack(fill="both", expand=True, padx=24, pady=7)
 
@@ -718,7 +789,6 @@ class App(ctk.CTk):
         self.preview_box.pack(fill="both", expand=True, padx=16, pady=(4, 14))
 
         self.preview_labels = []
-        # Les 4 couleurs exactes des carrés de icon.png / icon.ico
         grid_specs = [
             ("Couverture (600x900)", ACCENT_BLUE),
             ("Arrière-plan (Hero)", ACCENT_GREEN),
@@ -887,8 +957,9 @@ class App(ctk.CTk):
             self.exe_combo.configure(values=["Aucun exécutable trouvé"])
             self.exe_combo.set("Aucun exécutable trouvé")
 
+        inferred_name = SteamBackend.infer_game_name(folder)
         self.name_entry.delete(0, "end")
-        self.name_entry.insert(0, folder.name)
+        self.name_entry.insert(0, inferred_name)
 
         is_local_vr = SteamBackend.detect_local_vr(folder)
         self.vr_var.set(is_local_vr)
@@ -899,22 +970,37 @@ class App(ctk.CTk):
             self.appid_entry.delete(0, "end")
             self.appid_entry.insert(0, local_id)
             self.status_lbl.configure(text=f"AppID détecté localement ({source_file}) : {local_id}", text_color=ACCENT_GREEN)
-            self._verify_api_vr(local_id)
+            self._sync_official_app_details(local_id, update_name=True)
             self._load_previews()
         else:
             self._trigger_search()
 
-    def _verify_api_vr(self, appid: str):
+    def _sync_official_app_details(self, appid: str, update_name: bool = False):
+        """Interroge l'API Steam pour récupérer le nom officiel exact du jeu et sa compatibilité VR."""
         def worker():
-            api_vr = SteamBackend.check_steam_api_vr(appid)
-            if api_vr:
-                self.after(0, lambda: self._set_vr_detected("🥽 Compatible VR (Steam Store)"))
+            details = SteamBackend.fetch_steam_app_details(appid)
+            if not details:
+                return
+            official_name = details.get("name")
+            api_vr = details.get("is_vr", False)
+
+            def apply_details():
+                if update_name and official_name:
+                    self.name_entry.delete(0, "end")
+                    self.name_entry.insert(0, official_name)
+                    self.results_combo.configure(values=[f"{official_name} (ID: {appid})"])
+                    self.results_combo.set(f"{official_name} (ID: {appid})")
+                    self.status_lbl.configure(
+                        text=f"Identifié : {official_name} (AppID: {appid})",
+                        text_color=ACCENT_GREEN,
+                    )
+                if api_vr:
+                    self.vr_var.set(True)
+                    self.vr_badge.configure(text="🥽 Compatible VR (Steam Store)")
+
+            self.after(0, apply_details)
 
         threading.Thread(target=worker, daemon=True).start()
-
-    def _set_vr_detected(self, label_text: str):
-        self.vr_var.set(True)
-        self.vr_badge.configure(text=label_text)
 
     def _trigger_search(self):
         query = self.name_entry.get().strip()
@@ -944,20 +1030,26 @@ class App(ctk.CTk):
         self.results_combo.configure(values=labels)
         self.results_combo.set(labels[0])
 
+        first_name = items[0]["name"]
         first_id = str(items[0]["id"])
+        self.name_entry.delete(0, "end")
+        self.name_entry.insert(0, first_name)
         self.appid_entry.delete(0, "end")
         self.appid_entry.insert(0, first_id)
-        self.status_lbl.configure(text=f"Correspondance trouvée : {items[0]['name']} ({first_id})", text_color=ACCENT_GREEN)
-        self._verify_api_vr(first_id)
+        self.status_lbl.configure(text=f"Correspondance trouvée : {first_name} ({first_id})", text_color=ACCENT_GREEN)
+        self._sync_official_app_details(first_id, update_name=False)
         self._load_previews()
 
     def _on_result_selected(self, choice: str):
-        m = re.search(r"\(ID:\s*(\d+)\)$", choice)
+        m = re.search(r"^(.*)\s+\(ID:\s*(\d+)\)$", choice)
         if m:
-            selected_id = m.group(1)
+            selected_name = m.group(1).strip()
+            selected_id = m.group(2)
+            self.name_entry.delete(0, "end")
+            self.name_entry.insert(0, selected_name)
             self.appid_entry.delete(0, "end")
             self.appid_entry.insert(0, selected_id)
-            self._verify_api_vr(selected_id)
+            self._sync_official_app_details(selected_id, update_name=False)
             self._load_previews()
 
     def _load_previews(self):
