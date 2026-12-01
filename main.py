@@ -9,6 +9,7 @@ import sys
 import json
 import time
 import zlib
+import locale
 import ctypes
 import struct
 import shutil
@@ -26,7 +27,7 @@ from tkinter import filedialog, messagebox
 from PIL import Image
 
 # Version et dépôt GitHub pour l'auto-updater
-APP_VERSION = "1.0.6"
+APP_VERSION = "1.1.0"
 GITHUB_REPO = "Jessy-JNKZ/steam-auto-grid"
 GITHUB_API_LATEST = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases"
@@ -48,7 +49,6 @@ ACCENT_ORANGE = "#FF8C00"   # Carré 3
 ACCENT_PURPLE = "#A820FF"   # Carré 4
 TEXT_MUTED = "#8A94A6"
 
-# Dossiers techniques génériques à ignorer pour déduire le nom du jeu
 GENERIC_SUBFOLDERS = {
     "win64",
     "win32",
@@ -63,6 +63,200 @@ GENERIC_SUBFOLDERS = {
     "build",
     "windowsnoeditor",
 }
+
+STRINGS = {
+    "fr": {
+        "window_title": f"Steam Auto-Grid v{APP_VERSION} — Non-Steam Shortcut & Artwork Injector | par Jessy JONKISZ",
+        "subtitle": "Injection automatique de jeux non-Steam, SteamVR & 4 jaquettes officielles",
+        "steam_ok": "● Steam détecté",
+        "steam_missing": "● Steam introuvable",
+        "card1_title": "1. Dossier du jeu & Exécutable",
+        "dir_placeholder": "Sélectionnez le dossier racine du jeu...",
+        "browse": "Parcourir...",
+        "browse_dialog": "Sélectionner le dossier racine du jeu",
+        "exe_label": "Exécutable (.exe) :",
+        "no_folder": "Aucun dossier sélectionné",
+        "no_exe": "Aucun exécutable trouvé",
+        "card2_title": "2. Configuration, Lancement & Recherche d'ID Steam",
+        "name_label": "Nom dans Steam :",
+        "name_placeholder": "Tapez un nom (Entrée = rechercher, Tab = autocompléter)...",
+        "search_btn": "Rechercher ID",
+        "appid_label": "Steam AppID :",
+        "appid_placeholder": "Ex: 620980",
+        "results_placeholder": "Résultats de recherche Steam...",
+        "no_results": "Aucun résultat trouvé",
+        "launch_label": "Options lancement :",
+        "launch_placeholder": "Optionnel (ex: -vr -dx11 -fullscreen)",
+        "tags_label": "Collections :",
+        "tags_placeholder": "Optionnel (ex: Non-Steam, VR)",
+        "vr_checkbox": "Inclure dans SteamVR (OpenVR + Manifeste VR)",
+        "vr_local_badge": "🥽 Jeu VR détecté",
+        "vr_store_badge": "🥽 Compatible VR (Steam)",
+        "cloud_fix_checkbox": "Neutraliser steam_appid.txt (.bak) après injection (évite l'erreur Steam Cloud)",
+        "card3_title": "3. Aperçu des 4 visuels (cliquez sur un cadre pour remplacer par une image locale)",
+        "preview_btn": "Recharger Steam",
+        "grid_cover": "Couverture (600x900)",
+        "grid_hero": "Arrière-plan (Hero)",
+        "grid_logo": "Logo (PNG)",
+        "grid_header": "Grande couverture",
+        "no_preview": "Aucun aperçu\n(Cliquer pour choisir)",
+        "not_available": "Non disponible\n(Cliquer pour choisir)",
+        "local_custom_tag": " [Local]",
+        "select_img_dialog": "Choisir une image personnalisée",
+        "status_ready": "Prêt.",
+        "inject_btn": "AJOUTER À STEAM & INJECTER LES IMAGES",
+        "credits": "Développé par Jessy JONKISZ  •  GitHub : Jessy-JNKZ  •  X : @JNKZJessy",
+        "checking_updates": "Vérif...",
+        "searching_updates": "Recherche de mises à jour sur GitHub...",
+        "update_check_failed": "Échec vérification MAJ : {err}",
+        "up_to_date_status": f"Vous utilisez déjà la dernière version (v{APP_VERSION}).",
+        "up_to_date_title": "Mise à jour",
+        "up_to_date_msg": f"Steam Auto-Grid v{APP_VERSION} est déjà à jour !",
+        "update_avail_status": "Nouvelle version disponible : {tag}",
+        "update_avail_title": "Mise à jour disponible",
+        "update_avail_auto_msg": (
+            "Une nouvelle version ({tag}) de Steam Auto-Grid est disponible sur GitHub !\n\n"
+            "Version actuelle : v{cur}\n"
+            "Nouvelle version : {tag}\n\n"
+            "Voulez-vous la télécharger et redémarrer automatiquement maintenant ?"
+        ),
+        "update_avail_web_msg": (
+            "Une nouvelle version ({tag}) est disponible sur GitHub !\n\n"
+            "Voulez-vous ouvrir la page de téléchargement ?"
+        ),
+        "downloading_update": "Téléchargement de {tag} ({pct}%)...",
+        "update_restarting": "Mise à jour téléchargée ! Redémarrage...",
+        "update_err_status": "Erreur mise à jour : {err}",
+        "update_err_title": "Erreur de mise à jour",
+        "update_err_msg": "Impossible d'installer la mise à jour automatiquement :\n{err}",
+        "local_id_found": "AppID détecté localement ({file}) : {id}",
+        "identified_status": "Identifié : {name} (AppID: {id})",
+        "searching_steam": "Recherche de '{query}' sur Steam...",
+        "search_err": "Erreur recherche : {err}",
+        "no_match_status": "Aucun jeu trouvé automatiquement. Saisissez l'AppID manuellement.",
+        "match_found_status": "Correspondance trouvée : {name} ({id})",
+        "err_title": "Erreur",
+        "warn_title": "Attention",
+        "err_no_steam": "Installation Steam ou profil utilisateur introuvable.",
+        "warn_no_exe": "Veuillez sélectionner un dossier de jeu valide contenant un .exe.",
+        "warn_invalid_fields": "Veuillez renseigner le nom du jeu et un Steam AppID numérique valide.",
+        "status_closing_steam": "Fermeture obligatoire de Steam / SteamVR en cours...",
+        "status_injecting_shortcut": "Injection du raccourci, options & collections dans Steam...",
+        "status_registering_vr": "Enregistrement du manifeste OpenVR dans SteamVR...",
+        "status_generating_icon": "Extraction / téléchargement de l'icône haute résolution...",
+        "status_downloading_art": "Injection des 4 jaquettes dans la grille Steam...",
+        "status_restarting_steam": "Relancement automatique de Steam...",
+        "done_status": "Terminé ! '{name}' ajouté (ID: {id}){vr} — {ok}/4 visuels.",
+        "done_title": "Opération terminée",
+        "done_msg": "'{name}' a été ajouté à votre bibliothèque Steam{vr} avec {ok}/4 visuels.\n\nSteam vient d'être relancé automatiquement.",
+        "inject_err_title": "Erreur lors de l'injection",
+    },
+    "en": {
+        "window_title": f"Steam Auto-Grid v{APP_VERSION} — Non-Steam Shortcut & Artwork Injector | by Jessy JONKISZ",
+        "subtitle": "Automatic Non-Steam game injection, SteamVR manifest & 4 official artworks",
+        "steam_ok": "● Steam detected",
+        "steam_missing": "● Steam not found",
+        "card1_title": "1. Game Folder & Executable",
+        "dir_placeholder": "Select the root folder of your game...",
+        "browse": "Browse...",
+        "browse_dialog": "Select the root folder of the game",
+        "exe_label": "Executable (.exe):",
+        "no_folder": "No folder selected",
+        "no_exe": "No executable found",
+        "card2_title": "2. Configuration, Launch Options & Steam ID Search",
+        "name_label": "Steam Name:",
+        "name_placeholder": "Type game name (Enter = search, Tab = autocomplete)...",
+        "search_btn": "Search ID",
+        "appid_label": "Steam AppID:",
+        "appid_placeholder": "e.g. 620980",
+        "results_placeholder": "Steam Store search results...",
+        "no_results": "No results found",
+        "launch_label": "Launch Options:",
+        "launch_placeholder": "Optional (e.g. -vr -dx11 -fullscreen)",
+        "tags_label": "Collections:",
+        "tags_placeholder": "Optional (e.g. Non-Steam, VR)",
+        "vr_checkbox": "Include in SteamVR Library (OpenVR + VR Manifest)",
+        "vr_local_badge": "🥽 VR Game Detected",
+        "vr_store_badge": "🥽 VR Supported (Steam)",
+        "cloud_fix_checkbox": "Neutralize steam_appid.txt (.bak) after injection (prevents Steam Cloud error)",
+        "card3_title": "3. 4 Official Artworks Preview (click any frame to pick a local image)",
+        "preview_btn": "Reload Steam",
+        "grid_cover": "Cover (600x900)",
+        "grid_hero": "Background (Hero)",
+        "grid_logo": "Logo (PNG)",
+        "grid_header": "Header Capsule",
+        "no_preview": "No preview\n(Click to pick file)",
+        "not_available": "Unavailable\n(Click to pick file)",
+        "local_custom_tag": " [Local]",
+        "select_img_dialog": "Select a custom artwork image",
+        "status_ready": "Ready.",
+        "inject_btn": "ADD TO STEAM & INJECT ARTWORKS",
+        "credits": "Developed by Jessy JONKISZ  •  GitHub: Jessy-JNKZ  •  X: @JNKZJessy",
+        "checking_updates": "Checking...",
+        "searching_updates": "Checking GitHub for updates...",
+        "update_check_failed": "Update check failed: {err}",
+        "up_to_date_status": f"You are already using the latest version (v{APP_VERSION}).",
+        "up_to_date_title": "Up to date",
+        "up_to_date_msg": f"Steam Auto-Grid v{APP_VERSION} is already up to date!",
+        "update_avail_status": "New version available: {tag}",
+        "update_avail_title": "Update Available",
+        "update_avail_auto_msg": (
+            "A new version ({tag}) of Steam Auto-Grid is available on GitHub!\n\n"
+            "Current version: v{cur}\n"
+            "New version: {tag}\n\n"
+            "Would you like to download and restart automatically now?"
+        ),
+        "update_avail_web_msg": (
+            "A new version ({tag}) is available on GitHub!\n\n"
+            "Would you like to open the download page?"
+        ),
+        "downloading_update": "Downloading {tag} ({pct}%)...",
+        "update_restarting": "Update downloaded! Restarting...",
+        "update_err_status": "Update error: {err}",
+        "update_err_title": "Update Error",
+        "update_err_msg": "Unable to install the update automatically:\n{err}",
+        "local_id_found": "Local AppID detected ({file}): {id}",
+        "identified_status": "Identified: {name} (AppID: {id})",
+        "searching_steam": "Searching Steam for '{query}'...",
+        "search_err": "Search error: {err}",
+        "no_match_status": "No automatic match found. Enter the Steam AppID manually.",
+        "match_found_status": "Match found: {name} ({id})",
+        "err_title": "Error",
+        "warn_title": "Warning",
+        "err_no_steam": "Steam installation or active user profile not found.",
+        "warn_no_exe": "Please select a valid game folder containing an .exe file.",
+        "warn_invalid_fields": "Please enter a game name and a valid numeric Steam AppID.",
+        "status_closing_steam": "Closing Steam / SteamVR safely...",
+        "status_injecting_shortcut": "Injecting shortcut, launch options & collections into Steam...",
+        "status_registering_vr": "Registering OpenVR manifest in SteamVR...",
+        "status_generating_icon": "Extracting / downloading high-resolution square icon...",
+        "status_downloading_art": "Injecting the 4 artworks into Steam grid...",
+        "status_restarting_steam": "Relaunching Steam automatically...",
+        "done_status": "Done! '{name}' added (ID: {id}){vr} — {ok}/4 artworks.",
+        "done_title": "Operation Complete",
+        "done_msg": "'{name}' has been added to your Steam library{vr} with {ok}/4 artworks.\n\nSteam has been relaunched automatically.",
+        "inject_err_title": "Injection Error",
+    },
+}
+
+
+def detect_system_language() -> str:
+    """Détecte automatiquement la langue de Windows ('fr' si francophone, sinon 'en')."""
+    try:
+        lang_id = ctypes.windll.kernel32.GetUserDefaultUILanguage()
+        # Primary language ID 0x0C = LANG_FRENCH
+        if (lang_id & 0x3FF) == 0x0C:
+            return "fr"
+    except Exception:
+        pass
+
+    try:
+        loc = locale.getlocale()[0] or ""
+        if loc.lower().startswith("fr"):
+            return "fr"
+    except Exception:
+        pass
+    return "en"
 
 
 def get_resource_path(filename: str) -> Path:
@@ -166,7 +360,7 @@ del "%~f0"
 
 
 class SteamBackend:
-    """Gère la détection Steam, le cycle de vie du processus, la détection & indexation VR, shortcuts.vdf et l'API."""
+    """Gère la détection Steam, le cycle de vie du processus, l'icône HD, VR, shortcuts.vdf et l'API."""
 
     @staticmethod
     def get_steam_path() -> Path | None:
@@ -269,7 +463,7 @@ class SteamBackend:
                 time.sleep(1)
                 return
 
-        raise RuntimeError("Steam ou SteamVR est toujours actif. Veuillez les fermer manuellement puis réessayez.")
+        raise RuntimeError("Steam / SteamVR is still running. Please close it manually and try again.")
 
     @staticmethod
     def launch_steam(steam_path: Path):
@@ -279,10 +473,6 @@ class SteamBackend:
 
     @staticmethod
     def infer_game_name(folder: Path) -> str:
-        """
-        Déduit le véritable nom du jeu même si l'utilisateur sélectionne un sous-dossier
-        technique comme `D:\\Split Fiction\\Split\\Binaries\\Win64`.
-        """
         parts = list(folder.parts)
         if parts and len(parts[0]) <= 3 and ":" in parts[0]:
             parts = parts[1:]
@@ -306,7 +496,6 @@ class SteamBackend:
 
     @staticmethod
     def scan_executables(game_dir: Path) -> list[Path]:
-        """Scanne les exécutables à la racine et dans les sous-dossiers Binaries/Win64 si présents."""
         ignore = re.compile(
             r"(unins|setup|redist|crash|unity|dxweb|vc_redist|ueprereq|easyanticheat|battleye)",
             re.IGNORECASE,
@@ -348,12 +537,12 @@ class SteamBackend:
         return False
 
     @staticmethod
-    def fetch_steam_app_details(appid: str) -> dict:
-        """Récupère le nom officiel du jeu et sa compatibilité VR via l'API Steam Store."""
+    def fetch_steam_app_details(appid: str, lang: str = "fr") -> dict:
         if not appid.isdigit():
             return {}
+        api_lang = "french" if lang == "fr" else "english"
         try:
-            url = f"https://store.steampowered.com/api/appdetails?appids={appid}&l=french"
+            url = f"https://store.steampowered.com/api/appdetails?appids={appid}&l={api_lang}"
             resp = requests.get(url, timeout=6)
             resp.raise_for_status()
             data = resp.json()
@@ -361,20 +550,30 @@ class SteamBackend:
             if app_entry.get("success"):
                 app_data = app_entry.get("data", {})
                 official_name = app_data.get("name", "").strip()
+                clienticon = app_data.get("clienticon", "").strip()
                 categories = app_data.get("categories", [])
                 vr_cat_ids = {53, 54, 402}
                 is_vr = any(
                     cat.get("id") in vr_cat_ids or "vr" in cat.get("description", "").lower()
                     for cat in categories
                 )
-                return {"name": official_name, "is_vr": is_vr}
+                return {"name": official_name, "is_vr": is_vr, "clienticon": clienticon}
         except Exception:
             pass
         return {}
 
     @staticmethod
     def detect_local_appid(game_dir: Path) -> tuple[str | None, str | None]:
-        targets = {"steam_appid.txt", "steam_emu.ini", "ali213.ini", "codex.ini", "flt.ini", "tenoke.ini", "rune.ini"}
+        targets = {
+            "steam_appid.txt",
+            "steam_appid.txt.bak",
+            "steam_emu.ini",
+            "ali213.ini",
+            "codex.ini",
+            "flt.ini",
+            "tenoke.ini",
+            "rune.ini",
+        }
         for root, dirs, files in os.walk(game_dir):
             depth = Path(root).relative_to(game_dir).parts
             if len(depth) > 3:
@@ -385,7 +584,7 @@ class SteamBackend:
                     fpath = Path(root) / file
                     try:
                         content = fpath.read_text(encoding="utf-8", errors="ignore")
-                        if file.lower() == "steam_appid.txt":
+                        if file.lower() in {"steam_appid.txt", "steam_appid.txt.bak"}:
                             m = re.search(r"^\s*(\d{3,10})\s*$", content)
                             if m:
                                 return m.group(1), file
@@ -398,24 +597,181 @@ class SteamBackend:
         return None, None
 
     @staticmethod
-    def search_steam_store(query: str) -> list[dict]:
+    def neutralize_steam_appid_txt(game_dir: Path) -> int:
+        """Renomme steam_appid.txt en steam_appid.txt.bak pour éviter l'erreur Steam Cloud à la fermeture."""
+        renamed = 0
+        for root, dirs, files in os.walk(game_dir):
+            depth = Path(root).relative_to(game_dir).parts
+            if len(depth) > 3:
+                dirs[:] = []
+                continue
+            for file in files:
+                if file.lower() == "steam_appid.txt":
+                    src = Path(root) / file
+                    dst = Path(root) / "steam_appid.txt.bak"
+                    try:
+                        if dst.exists():
+                            dst.unlink()
+                        src.rename(dst)
+                        renamed += 1
+                    except OSError:
+                        pass
+        return renamed
+
+    @staticmethod
+    def search_steam_store(query: str, lang: str = "fr") -> list[dict]:
         clean = re.sub(r"\[.*?\]|\(.*?\)|\b(vr|repack|portable|goty|edition|v\d+(\.\d+)*)\b", "", query, flags=re.I).strip()
         if not clean:
             clean = query
+        api_lang = "french" if lang == "fr" else "english"
+        cc = "FR" if lang == "fr" else "US"
         url = "https://store.steampowered.com/api/storesearch/"
-        resp = requests.get(url, params={"term": clean, "l": "french", "cc": "FR"}, timeout=8)
+        resp = requests.get(url, params={"term": clean, "l": api_lang, "cc": cc}, timeout=8)
         resp.raise_for_status()
         data = resp.json()
         return data.get("items", [])[:6]
 
     @staticmethod
+    def extract_exe_icon_image(exe_path: Path, size: int = 256) -> Image.Image | None:
+        """Extrait l'icône haute résolution embarquée dans un exécutable Windows via Win32 API."""
+        try:
+            user32 = ctypes.windll.user32
+            gdi32 = ctypes.windll.gdi32
+
+            hicon = ctypes.c_void_p()
+            icon_id = ctypes.c_uint()
+            extracted = user32.PrivateExtractIconsW(
+                str(exe_path),
+                0,
+                size,
+                size,
+                ctypes.byref(hicon),
+                ctypes.byref(icon_id),
+                1,
+                0,
+            )
+            if extracted <= 0 or not hicon.value:
+                return None
+
+            try:
+                hdc = user32.GetDC(None)
+                memdc = gdi32.CreateCompatibleDC(hdc)
+
+                class BITMAPINFOHEADER(ctypes.Structure):
+                    _fields_ = [
+                        ("biSize", ctypes.c_uint32),
+                        ("biWidth", ctypes.c_int32),
+                        ("biHeight", ctypes.c_int32),
+                        ("biPlanes", ctypes.c_uint16),
+                        ("biBitCount", ctypes.c_uint16),
+                        ("biCompression", ctypes.c_uint32),
+                        ("biSizeImage", ctypes.c_uint32),
+                        ("biXPelsPerMeter", ctypes.c_int32),
+                        ("biYPelsPerMeter", ctypes.c_int32),
+                        ("biClrUsed", ctypes.c_uint32),
+                        ("biClrImportant", ctypes.c_uint32),
+                    ]
+
+                bmi = BITMAPINFOHEADER()
+                bmi.biSize = ctypes.sizeof(BITMAPINFOHEADER)
+                bmi.biWidth = size
+                bmi.biHeight = -size
+                bmi.biPlanes = 1
+                bmi.biBitCount = 32
+                bmi.biCompression = 0
+
+                bits = ctypes.c_void_p()
+                hbmp = gdi32.CreateDIBSection(memdc, ctypes.byref(bmi), 0, ctypes.byref(bits), None, 0)
+                old_bmp = gdi32.SelectObject(memdc, hbmp)
+
+                user32.DrawIconEx(memdc, 0, 0, hicon, size, size, 0, None, 0x0003)
+
+                buf_size = size * size * 4
+                raw_buf = (ctypes.c_ubyte * buf_size).from_address(bits.value)
+                img = Image.frombuffer("RGBA", (size, size), bytes(raw_buf), "raw", "BGRA", 0, 1).copy()
+
+                gdi32.SelectObject(memdc, old_bmp)
+                gdi32.DeleteObject(hbmp)
+                gdi32.DeleteDC(memdc)
+                user32.ReleaseDC(None, hdc)
+                return img
+            finally:
+                user32.DestroyIcon(hicon)
+        except Exception:
+            return None
+
+    @staticmethod
+    def build_square_icon(
+        grid_dir: Path,
+        non_steam_id: int,
+        appid: str,
+        exe_path: Path,
+        clienticon_hash: str = "",
+        custom_cover_path: Path | None = None,
+    ) -> Path:
+        """
+        Génère `{non_steam_id}_icon.ico` et `{non_steam_id}_icon.jpg` (256x256)
+        depuis le clienticon officiel Steam ou l'icône haute résolution de l'.exe.
+        """
+        ico_target = grid_dir / f"{non_steam_id}_icon.ico"
+        jpg_target = grid_dir / f"{non_steam_id}_icon.jpg"
+        pil_icon: Image.Image | None = None
+
+        # 1. Tente le clienticon officiel Steam si disponible
+        if clienticon_hash and appid.isdigit():
+            url = f"https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps/{appid}/{clienticon_hash}.ico"
+            try:
+                r = requests.get(url, timeout=6)
+                r.raise_for_status()
+                pil_icon = Image.open(BytesIO(r.content)).convert("RGBA")
+            except Exception:
+                pil_icon = None
+
+        # 2. Sinon extrait l'icône 256x256 embarquée dans l'.exe
+        if pil_icon is None:
+            pil_icon = SteamBackend.extract_exe_icon_image(exe_path, 256)
+
+        # 3. Fallback depuis la couverture personnalisée si fournie
+        if pil_icon is None and custom_cover_path and custom_cover_path.exists():
+            try:
+                src = Image.open(custom_cover_path).convert("RGBA")
+                side = min(src.size)
+                left = (src.width - side) // 2
+                top = (src.height - side) // 2
+                pil_icon = src.crop((left, top, left + side, top + side))
+            except Exception:
+                pil_icon = None
+
+        if pil_icon is not None:
+            try:
+                pil_icon.save(
+                    ico_target,
+                    format="ICO",
+                    sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
+                )
+                sq_jpg = pil_icon.resize((256, 256), Image.Resampling.LANCZOS).convert("RGB")
+                sq_jpg.save(jpg_target, format="JPEG", quality=92)
+                return ico_target
+            except Exception:
+                pass
+
+        return exe_path
+
+    @staticmethod
     def compute_valve_shortcut_id(exe_path: Path, app_name: str) -> int:
-        """Calcule l'identifiant déterministe CRC32 officiel utilisé par Valve pour les raccourcis non-Steam."""
         payload = (f'"{exe_path}"' + app_name).encode("utf-8")
         return (zlib.crc32(payload) | 0x80000000) & 0xFFFFFFFF
 
     @staticmethod
-    def inject_shortcut(user_dir: Path, app_name: str, exe_path: Path, is_vr: bool = False) -> int:
+    def inject_shortcut(
+        user_dir: Path,
+        app_name: str,
+        exe_path: Path,
+        is_vr: bool = False,
+        launch_options: str = "",
+        tags: list[str] | None = None,
+        icon_path: Path | None = None,
+    ) -> int:
         config_dir = user_dir / "config"
         config_dir.mkdir(parents=True, exist_ok=True)
         shortcuts_file = config_dir / "shortcuts.vdf"
@@ -435,6 +791,7 @@ class SteamBackend:
 
         next_idx = len(re.findall(b"\x02appid\x00", raw))
         non_steam_id = SteamBackend.compute_valve_shortcut_id(exe_path, app_name)
+        resolved_icon = str(icon_path) if icon_path and icon_path.exists() else str(exe_path)
 
         def vdf_str(k: str, v: str) -> bytes:
             return b"\x01" + k.encode("utf-8") + b"\x00" + v.encode("utf-8") + b"\x00"
@@ -448,9 +805,9 @@ class SteamBackend:
         entry += vdf_str("AppName", app_name)
         entry += vdf_str("Exe", f'"{exe_path}"')
         entry += vdf_str("StartDir", f'"{exe_path.parent}"')
-        entry += vdf_str("icon", str(exe_path))
+        entry += vdf_str("icon", resolved_icon)
         entry += vdf_str("ShortcutPath", "")
-        entry += vdf_str("LaunchOptions", "")
+        entry += vdf_str("LaunchOptions", launch_options.strip())
         entry += vdf_int("IsHidden", 0)
         entry += vdf_int("AllowDesktopConfig", 1)
         entry += vdf_int("AllowOverlay", 1)
@@ -460,11 +817,16 @@ class SteamBackend:
         entry += vdf_int("DevkitOverrideAppID", 0)
         entry += vdf_int("LastPlayTime", int(time.time()))
         entry += vdf_str("FlatpakAppID", "")
-        entry += b"\x00tags\x00\x08"
+
+        entry += b"\x00tags\x00"
+        clean_tags = [t.strip() for t in (tags or []) if t.strip()]
+        for idx, tag_val in enumerate(clean_tags):
+            entry += vdf_str(str(idx), tag_val)
+        entry += b"\x08"
         entry += b"\x08"
 
         if not raw.endswith(b"\x08\x08"):
-            raise ValueError("Structure binaire de shortcuts.vdf invalide.")
+            raise ValueError("Invalid shortcuts.vdf binary structure.")
 
         final_data = raw[:-2] + bytes(entry) + b"\x08\x08"
         shortcuts_file.write_bytes(final_data)
@@ -535,9 +897,9 @@ class App(ctk.CTk):
     def __init__(self):
         super().__init__()
 
-        self.title(f"Steam Auto-Grid v{APP_VERSION} — Non-Steam Shortcut & Artwork Injector | par Jessy JONKISZ")
-        self.geometry("880x785")
-        self.minsize(830, 745)
+        self.lang = detect_system_language()
+        self.geometry("900x840")
+        self.minsize(850, 800)
         self.configure(fg_color=BG_DARK)
 
         self._apply_window_icon()
@@ -547,13 +909,29 @@ class App(ctk.CTk):
         self.game_dir: Path | None = None
         self.exe_list: list[Path] = []
         self.search_results: list[dict] = []
-        self.preview_refs = []
+        self.preview_refs = [None, None, None, None]
+        self.custom_artworks: list[Path | None] = [None, None, None, None]
+        self.cached_clienticon_hash: str = ""
         self.logo_img_ref = None
+
         self.vr_var = ctk.BooleanVar(value=False)
+        self.cloud_fix_var = ctk.BooleanVar(value=False)
+        self.vr_badge_mode: str | None = None  # "local" | "store" | None
+
+        self._autocomplete_after_id = None
+        self._autocomplete_popup: ctk.CTkToplevel | None = None
 
         self._build_ui()
+        self._apply_language()
         self._check_initial_context()
         self.after(1500, lambda: self._check_updates(silent=True))
+
+        self.bind("<Button-1>", self._on_global_click)
+        self.bind("<Configure>", lambda e: self._close_autocomplete())
+
+    def t(self, key: str, **kwargs) -> str:
+        text = STRINGS.get(self.lang, STRINGS["en"]).get(key, key)
+        return text.format(**kwargs) if kwargs else text
 
     def _apply_window_icon(self):
         for name in ("icon_win.ico", "icon.ico"):
@@ -577,9 +955,9 @@ class App(ctk.CTk):
         return None
 
     def _build_ui(self):
-        # --- En-tête avec icône de marque ---
+        # --- En-tête avec icône de marque & sélecteur FR | EN ---
         header = ctk.CTkFrame(self, fg_color="transparent")
-        header.pack(fill="x", padx=24, pady=(16, 8))
+        header.pack(fill="x", padx=24, pady=(14, 6))
 
         self.logo_img_ref = self._load_brand_logo((48, 48))
         if self.logo_img_ref:
@@ -606,17 +984,36 @@ class App(ctk.CTk):
             text_color="white",
         ).pack(side="left")
 
-        ctk.CTkLabel(
+        self.subtitle_lbl = ctk.CTkLabel(
             title_box,
-            text="Injection automatique de jeux non-Steam, SteamVR & 4 jaquettes officielles",
+            text="",
             font=ctk.CTkFont(size=12),
             text_color=TEXT_MUTED,
-        ).pack(anchor="w")
+        )
+        self.subtitle_lbl.pack(anchor="w")
+
+        # Contrôles à droite du header : Langue FR/EN, Update, Badge Steam
+        self.lang_switch = ctk.CTkSegmentedButton(
+            header,
+            values=["FR", "EN"],
+            width=74,
+            height=28,
+            font=ctk.CTkFont(size=11, weight="bold"),
+            fg_color="#161B24",
+            selected_color=ACCENT_BLUE,
+            selected_hover_color="#008AD1",
+            unselected_color="#161B24",
+            unselected_hover_color="#222A38",
+            text_color="white",
+            command=self._on_language_switch,
+        )
+        self.lang_switch.set(self.lang.upper())
+        self.lang_switch.pack(side="right", padx=(10, 0))
 
         self.btn_update = ctk.CTkButton(
             header,
             text=f"↻ v{APP_VERSION}",
-            width=84,
+            width=82,
             height=28,
             font=ctk.CTkFont(size=11, weight="bold"),
             fg_color="#161B24",
@@ -626,11 +1023,11 @@ class App(ctk.CTk):
             text_color="#D0D7E2",
             command=lambda: self._check_updates(silent=False),
         )
-        self.btn_update.pack(side="right", padx=(12, 0))
+        self.btn_update.pack(side="right", padx=(10, 0))
 
         self.steam_badge = ctk.CTkLabel(
             header,
-            text="● Steam détecté" if self.user_dir else "● Steam introuvable",
+            text="",
             font=ctk.CTkFont(size=12, weight="bold"),
             text_color=ACCENT_GREEN if self.user_dir else "#FF5252",
         )
@@ -638,43 +1035,45 @@ class App(ctk.CTk):
 
         # --- Carte 1 : Dossier & Exécutable ---
         card_folder = ctk.CTkFrame(self, fg_color=CARD_BG, corner_radius=12, border_width=1, border_color=CARD_BORDER)
-        card_folder.pack(fill="x", padx=24, pady=7)
+        card_folder.pack(fill="x", padx=24, pady=6)
 
-        ctk.CTkLabel(
-            card_folder, text="1. Dossier du jeu & Exécutable", font=ctk.CTkFont(size=14, weight="bold"), text_color="white"
-        ).pack(anchor="w", padx=16, pady=(12, 6))
+        self.card1_lbl = ctk.CTkLabel(
+            card_folder, text="", font=ctk.CTkFont(size=14, weight="bold"), text_color="white"
+        )
+        self.card1_lbl.pack(anchor="w", padx=16, pady=(10, 6))
 
         row_dir = ctk.CTkFrame(card_folder, fg_color="transparent")
         row_dir.pack(fill="x", padx=16, pady=(0, 8))
 
         self.dir_entry = ctk.CTkEntry(
             row_dir,
-            placeholder_text="Sélectionnez le dossier racine du jeu...",
-            height=36,
+            height=35,
             fg_color=PREVIEW_BG,
             border_color=CARD_BORDER,
         )
         self.dir_entry.pack(side="left", fill="x", expand=True, padx=(0, 10))
 
-        ctk.CTkButton(
+        self.btn_browse = ctk.CTkButton(
             row_dir,
-            text="Parcourir...",
+            text="",
             width=120,
-            height=36,
+            height=35,
             font=ctk.CTkFont(weight="bold"),
             fg_color=ACCENT_BLUE,
             hover_color="#008AD1",
             text_color="#06080B",
             command=self._browse_folder,
-        ).pack(side="right")
+        )
+        self.btn_browse.pack(side="right")
 
         row_exe = ctk.CTkFrame(card_folder, fg_color="transparent")
-        row_exe.pack(fill="x", padx=16, pady=(0, 14))
+        row_exe.pack(fill="x", padx=16, pady=(0, 12))
 
-        ctk.CTkLabel(row_exe, text="Exécutable (.exe) :", text_color=TEXT_MUTED, width=130, anchor="w").pack(side="left")
+        self.exe_lbl = ctk.CTkLabel(row_exe, text="", text_color=TEXT_MUTED, width=135, anchor="w")
+        self.exe_lbl.pack(side="left")
         self.exe_combo = ctk.CTkComboBox(
             row_exe,
-            values=["Aucun dossier sélectionné"],
+            values=[""],
             height=32,
             state="readonly",
             fg_color=PREVIEW_BG,
@@ -682,30 +1081,34 @@ class App(ctk.CTk):
         )
         self.exe_combo.pack(side="left", fill="x", expand=True)
 
-        # --- Carte 2 : Identification Steam & Option VR ---
+        # --- Carte 2 : Identification Steam, Lancement, Tags, VR & Cloud ---
         card_id = ctk.CTkFrame(self, fg_color=CARD_BG, corner_radius=12, border_width=1, border_color=CARD_BORDER)
-        card_id.pack(fill="x", padx=24, pady=7)
+        card_id.pack(fill="x", padx=24, pady=6)
 
-        ctk.CTkLabel(
-            card_id, text="2. Configuration & Recherche d'ID Steam", font=ctk.CTkFont(size=14, weight="bold"), text_color="white"
-        ).pack(anchor="w", padx=16, pady=(12, 6))
+        self.card2_lbl = ctk.CTkLabel(
+            card_id, text="", font=ctk.CTkFont(size=14, weight="bold"), text_color="white"
+        )
+        self.card2_lbl.pack(anchor="w", padx=16, pady=(10, 6))
 
         row_name = ctk.CTkFrame(card_id, fg_color="transparent")
         row_name.pack(fill="x", padx=16, pady=(0, 8))
 
-        ctk.CTkLabel(row_name, text="Nom dans Steam :", text_color=TEXT_MUTED, width=130, anchor="w").pack(side="left")
+        self.name_lbl = ctk.CTkLabel(row_name, text="", text_color=TEXT_MUTED, width=135, anchor="w")
+        self.name_lbl.pack(side="left")
         self.name_entry = ctk.CTkEntry(
             row_name,
-            placeholder_text="Nom affiché dans votre bibliothèque",
             height=34,
             fg_color=PREVIEW_BG,
             border_color=CARD_BORDER,
         )
         self.name_entry.pack(side="left", fill="x", expand=True, padx=(0, 10))
+        self.name_entry.bind("<KeyRelease>", self._on_name_key_release)
+        self.name_entry.bind("<Return>", self._on_search_enter_key)
+        self.name_entry.bind("<Tab>", self._on_name_tab_key)
 
-        ctk.CTkButton(
+        self.btn_search = ctk.CTkButton(
             row_name,
-            text="Rechercher ID",
+            text="",
             width=120,
             height=34,
             fg_color="#1D2432",
@@ -713,25 +1116,27 @@ class App(ctk.CTk):
             border_width=1,
             border_color=CARD_BORDER,
             command=self._trigger_search,
-        ).pack(side="right")
+        )
+        self.btn_search.pack(side="right")
 
         row_appid = ctk.CTkFrame(card_id, fg_color="transparent")
-        row_appid.pack(fill="x", padx=16, pady=(0, 10))
+        row_appid.pack(fill="x", padx=16, pady=(0, 8))
 
-        ctk.CTkLabel(row_appid, text="Steam AppID :", text_color=TEXT_MUTED, width=130, anchor="w").pack(side="left")
+        self.appid_lbl = ctk.CTkLabel(row_appid, text="", text_color=TEXT_MUTED, width=135, anchor="w")
+        self.appid_lbl.pack(side="left")
         self.appid_entry = ctk.CTkEntry(
             row_appid,
-            placeholder_text="Ex: 620980",
             width=130,
             height=34,
             fg_color=PREVIEW_BG,
             border_color=CARD_BORDER,
         )
         self.appid_entry.pack(side="left", padx=(0, 10))
+        self.appid_entry.bind("<Return>", self._on_appid_enter_key)
 
         self.results_combo = ctk.CTkComboBox(
             row_appid,
-            values=["Résultats de recherche Steam..."],
+            values=[""],
             height=34,
             state="readonly",
             fg_color=PREVIEW_BG,
@@ -740,12 +1145,38 @@ class App(ctk.CTk):
         )
         self.results_combo.pack(side="left", fill="x", expand=True)
 
+        # Ligne Options de lancement + Collections (Tags)
+        row_extra = ctk.CTkFrame(card_id, fg_color="transparent")
+        row_extra.pack(fill="x", padx=16, pady=(0, 8))
+
+        self.launch_lbl = ctk.CTkLabel(row_extra, text="", text_color=TEXT_MUTED, width=135, anchor="w")
+        self.launch_lbl.pack(side="left")
+        self.launch_entry = ctk.CTkEntry(
+            row_extra,
+            height=32,
+            fg_color=PREVIEW_BG,
+            border_color=CARD_BORDER,
+        )
+        self.launch_entry.pack(side="left", fill="x", expand=True, padx=(0, 12))
+
+        self.tags_lbl = ctk.CTkLabel(row_extra, text="", text_color=TEXT_MUTED, width=85, anchor="w")
+        self.tags_lbl.pack(side="left")
+        self.tags_entry = ctk.CTkEntry(
+            row_extra,
+            width=190,
+            height=32,
+            fg_color=PREVIEW_BG,
+            border_color=CARD_BORDER,
+        )
+        self.tags_entry.pack(side="left")
+
+        # Ligne VR Checkbox + Badge
         row_vr = ctk.CTkFrame(card_id, fg_color="transparent")
-        row_vr.pack(fill="x", padx=16, pady=(0, 14))
+        row_vr.pack(fill="x", padx=16, pady=(0, 6))
 
         self.vr_checkbox = ctk.CTkCheckBox(
             row_vr,
-            text="Inclure automatiquement dans la bibliothèque SteamVR (OpenVR + Manifeste VR)",
+            text="",
             variable=self.vr_var,
             font=ctk.CTkFont(size=12, weight="bold"),
             text_color="#E0E6ED",
@@ -762,97 +1193,335 @@ class App(ctk.CTk):
         )
         self.vr_badge.pack(side="right")
 
-        # --- Carte 3 : Aperçu des 4 visuels ---
+        # Ligne Neutralisation optionnelle steam_appid.txt
+        row_cloud = ctk.CTkFrame(card_id, fg_color="transparent")
+        row_cloud.pack(fill="x", padx=16, pady=(0, 12))
+
+        self.cloud_fix_checkbox = ctk.CTkCheckBox(
+            row_cloud,
+            text="",
+            variable=self.cloud_fix_var,
+            font=ctk.CTkFont(size=12),
+            text_color="#B8C2D0",
+            fg_color=ACCENT_ORANGE,
+            hover_color="#D97700",
+        )
+        self.cloud_fix_checkbox.pack(side="left")
+
+        # --- Carte 3 : Aperçu des 4 visuels (cliquables pour image locale) ---
         card_prev = ctk.CTkFrame(self, fg_color=CARD_BG, corner_radius=12, border_width=1, border_color=CARD_BORDER)
-        card_prev.pack(fill="both", expand=True, padx=24, pady=7)
+        card_prev.pack(fill="both", expand=True, padx=24, pady=6)
 
         prev_header = ctk.CTkFrame(card_prev, fg_color="transparent")
         prev_header.pack(fill="x", padx=16, pady=(10, 4))
 
-        ctk.CTkLabel(
-            prev_header, text="3. Aperçu des 4 visuels officiels (Grille Steam)", font=ctk.CTkFont(size=14, weight="bold"), text_color="white"
-        ).pack(side="left")
+        self.card3_lbl = ctk.CTkLabel(
+            prev_header, text="", font=ctk.CTkFont(size=14, weight="bold"), text_color="white"
+        )
+        self.card3_lbl.pack(side="left")
 
-        ctk.CTkButton(
+        self.btn_preview = ctk.CTkButton(
             prev_header,
-            text="Prévisualiser",
-            width=110,
+            text="",
+            width=125,
             height=28,
             fg_color="#1D2432",
             hover_color="#2A3447",
             border_width=1,
             border_color=CARD_BORDER,
-            command=self._load_previews,
-        ).pack(side="right")
+            command=self._reset_and_load_previews,
+        )
+        self.btn_preview.pack(side="right")
 
         self.preview_box = ctk.CTkFrame(card_prev, fg_color=PREVIEW_BG, corner_radius=8)
-        self.preview_box.pack(fill="both", expand=True, padx=16, pady=(4, 14))
+        self.preview_box.pack(fill="both", expand=True, padx=16, pady=(4, 12))
 
         self.preview_labels = []
-        grid_specs = [
-            ("Couverture (600x900)", ACCENT_BLUE),
-            ("Arrière-plan (Hero)", ACCENT_GREEN),
-            ("Logo (PNG)", ACCENT_ORANGE),
-            ("Grande couverture", ACCENT_PURPLE),
-        ]
-        for title_txt, border_col in grid_specs:
+        self.preview_caption_labels = []
+        self.grid_colors = [ACCENT_BLUE, ACCENT_GREEN, ACCENT_ORANGE, ACCENT_PURPLE]
+        self.grid_sizes = [(82, 122), (155, 50), (135, 72), (145, 68)]
+
+        for idx, border_col in enumerate(self.grid_colors):
             col = ctk.CTkFrame(
                 self.preview_box,
                 fg_color="#10141C",
                 corner_radius=8,
                 border_width=2,
                 border_color=border_col,
+                cursor="hand2",
             )
             col.pack(side="left", fill="both", expand=True, padx=6, pady=8)
-            lbl_img = ctk.CTkLabel(col, text="Aucun aperçu", text_color=TEXT_MUTED, height=118)
+
+            lbl_img = ctk.CTkLabel(col, text="", text_color=TEXT_MUTED, height=116, cursor="hand2")
             lbl_img.pack(expand=True, padx=4, pady=(6, 2))
-            ctk.CTkLabel(
+
+            lbl_cap = ctk.CTkLabel(
                 col,
-                text=f"■ {title_txt}",
+                text="",
                 font=ctk.CTkFont(size=11, weight="bold"),
                 text_color=border_col,
-            ).pack(pady=(0, 6))
+                cursor="hand2",
+            )
+            lbl_cap.pack(pady=(0, 6))
+
+            for widget in (col, lbl_img, lbl_cap):
+                widget.bind("<Button-1>", lambda e, i=idx: self._pick_custom_artwork(i))
+
             self.preview_labels.append(lbl_img)
+            self.preview_caption_labels.append(lbl_cap)
 
         # --- Barre d'action inférieure ---
         footer = ctk.CTkFrame(self, fg_color="transparent")
-        footer.pack(fill="x", padx=24, pady=(8, 6))
+        footer.pack(fill="x", padx=24, pady=(6, 4))
 
-        self.status_lbl = ctk.CTkLabel(footer, text="Prêt.", font=ctk.CTkFont(size=12), text_color=TEXT_MUTED)
+        self.status_lbl = ctk.CTkLabel(footer, text="", font=ctk.CTkFont(size=12), text_color=TEXT_MUTED)
         self.status_lbl.pack(side="left")
 
         self.btn_inject = ctk.CTkButton(
             footer,
-            text="AJOUTER À STEAM & INJECTER LES IMAGES",
+            text="",
             font=ctk.CTkFont(size=13, weight="bold"),
             fg_color=ACCENT_GREEN,
             hover_color=ACCENT_GREEN_HOVER,
             text_color="#050806",
             height=42,
-            width=320,
+            width=330,
             command=self._start_injection,
         )
         self.btn_inject.pack(side="right")
 
         # --- Crédits développeur ---
         credits_bar = ctk.CTkFrame(self, fg_color="transparent")
-        credits_bar.pack(fill="x", padx=24, pady=(2, 16))
+        credits_bar.pack(fill="x", padx=24, pady=(2, 14))
 
-        dev_lbl = ctk.CTkLabel(
+        self.dev_lbl = ctk.CTkLabel(
             credits_bar,
-            text="Développé par Jessy JONKISZ  •  GitHub : Jessy-JNKZ  •  X : @JNKZJessy",
+            text="",
             font=ctk.CTkFont(size=12),
             text_color=TEXT_MUTED,
             cursor="hand2",
         )
-        dev_lbl.pack(side="right")
-        dev_lbl.bind("<Button-1>", lambda e: webbrowser.open("https://github.com/Jessy-JNKZ"))
+        self.dev_lbl.pack(side="right")
+        self.dev_lbl.bind("<Button-1>", lambda e: webbrowser.open("https://github.com/Jessy-JNKZ"))
+
+    # --- Gestion Bilingue FR / EN ---
+    def _on_language_switch(self, choice: str):
+        self.lang = choice.lower()
+        self._close_autocomplete()
+        self._apply_language()
+
+    def _apply_language(self):
+        self.title(self.t("window_title"))
+        self.subtitle_lbl.configure(text=self.t("subtitle"))
+        self.steam_badge.configure(text=self.t("steam_ok") if self.user_dir else self.t("steam_missing"))
+
+        self.card1_lbl.configure(text=self.t("card1_title"))
+        self.dir_entry.configure(placeholder_text=self.t("dir_placeholder"))
+        self.btn_browse.configure(text=self.t("browse"))
+        self.exe_lbl.configure(text=self.t("exe_label"))
+        if not self.exe_list:
+            default_exe_txt = self.t("no_exe") if self.game_dir else self.t("no_folder")
+            self.exe_combo.configure(values=[default_exe_txt])
+            self.exe_combo.set(default_exe_txt)
+
+        self.card2_lbl.configure(text=self.t("card2_title"))
+        self.name_lbl.configure(text=self.t("name_label"))
+        self.name_entry.configure(placeholder_text=self.t("name_placeholder"))
+        self.btn_search.configure(text=self.t("search_btn"))
+        self.appid_lbl.configure(text=self.t("appid_label"))
+        self.appid_entry.configure(placeholder_text=self.t("appid_placeholder"))
+        if not self.search_results and not self.appid_entry.get().strip():
+            self.results_combo.configure(values=[self.t("results_placeholder")])
+            self.results_combo.set(self.t("results_placeholder"))
+
+        self.launch_lbl.configure(text=self.t("launch_label"))
+        self.launch_entry.configure(placeholder_text=self.t("launch_placeholder"))
+        self.tags_lbl.configure(text=self.t("tags_label"))
+        self.tags_entry.configure(placeholder_text=self.t("tags_placeholder"))
+
+        self.vr_checkbox.configure(text=self.t("vr_checkbox"))
+        if self.vr_badge_mode == "local":
+            self.vr_badge.configure(text=self.t("vr_local_badge"))
+        elif self.vr_badge_mode == "store":
+            self.vr_badge.configure(text=self.t("vr_store_badge"))
+        else:
+            self.vr_badge.configure(text="")
+
+        self.cloud_fix_checkbox.configure(text=self.t("cloud_fix_checkbox"))
+
+        self.card3_lbl.configure(text=self.t("card3_title"))
+        self.btn_preview.configure(text=self.t("preview_btn"))
+
+        grid_keys = ["grid_cover", "grid_hero", "grid_logo", "grid_header"]
+        for idx, (cap_lbl, img_lbl, gkey) in enumerate(zip(self.preview_caption_labels, self.preview_labels, grid_keys)):
+            suffix = self.t("local_custom_tag") if self.custom_artworks[idx] else ""
+            cap_lbl.configure(text=f"■ {self.t(gkey)}{suffix}")
+            if self.preview_refs[idx] is None:
+                img_lbl.configure(text=self.t("no_preview"))
+
+        self.status_lbl.configure(text=self.t("status_ready"), text_color=TEXT_MUTED)
+        self.btn_inject.configure(text=self.t("inject_btn"))
+        self.dev_lbl.configure(text=self.t("credits"))
+
+    # --- Autocomplétion & Raccourcis Clavier (Entrée / Tab) ---
+    def _on_name_key_release(self, event):
+        if event.keysym in {"Return", "Tab", "Escape", "Up", "Down", "Left", "Right", "Shift_L", "Shift_R", "Control_L", "Control_R"}:
+            if event.keysym == "Escape":
+                self._close_autocomplete()
+            return
+
+        if self._autocomplete_after_id:
+            self.after_cancel(self._autocomplete_after_id)
+
+        query = self.name_entry.get().strip()
+        if len(query) < 3:
+            self._close_autocomplete()
+            return
+
+        self._autocomplete_after_id = self.after(350, lambda: self._fetch_autocomplete_suggestions(query))
+
+    def _on_search_enter_key(self, event):
+        self._close_autocomplete()
+        self._trigger_search()
+        return "break"
+
+    def _on_appid_enter_key(self, event):
+        self._close_autocomplete()
+        appid = self.appid_entry.get().strip()
+        if appid.isdigit():
+            self._sync_official_app_details(appid, update_name=True)
+            self._load_previews()
+        return "break"
+
+    def _on_name_tab_key(self, event):
+        if self.search_results:
+            first = self.search_results[0]
+            self._select_suggestion(first)
+            return "break"
+        return None
+
+    def _fetch_autocomplete_suggestions(self, query: str):
+        current_lang = self.lang
+
+        def worker():
+            try:
+                items = SteamBackend.search_steam_store(query, lang=current_lang)
+                self.after(0, lambda: self._show_autocomplete_popup(query, items))
+            except Exception:
+                pass
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _show_autocomplete_popup(self, query: str, items: list[dict]):
+        if self.name_entry.get().strip() != query or not items:
+            self._close_autocomplete()
+            return
+
+        self.search_results = items
+        labels = [f"{it['name']} (ID: {it['id']})" for it in items]
+        self.results_combo.configure(values=labels)
+        self.results_combo.set(labels[0])
+
+        self._close_autocomplete()
+
+        popup = ctk.CTkToplevel(self)
+        popup.wm_overrideredirect(True)
+        popup.configure(fg_color=CARD_BORDER)
+        popup.attributes("-topmost", True)
+
+        x = self.name_entry.winfo_rootx()
+        y = self.name_entry.winfo_rooty() + self.name_entry.winfo_height() + 2
+        w = self.name_entry.winfo_width()
+        row_h = 30
+        h = len(items) * row_h + 4
+        popup.geometry(f"{w}x{h}+{x}+{y}")
+
+        container = ctk.CTkFrame(popup, fg_color="#141923", corner_radius=6)
+        container.pack(fill="both", expand=True, padx=1, pady=1)
+
+        for idx, item in enumerate(items):
+            btn = ctk.CTkButton(
+                container,
+                text=f"  {item['name']}  (ID: {item['id']})",
+                anchor="w",
+                height=row_h - 2,
+                corner_radius=4,
+                font=ctk.CTkFont(size=12),
+                fg_color="#1C2433" if idx == 0 else "transparent",
+                hover_color="#253044",
+                text_color="white",
+                command=lambda it=item: self._select_suggestion(it),
+            )
+            btn.pack(fill="x", padx=2, pady=1)
+
+        self._autocomplete_popup = popup
+
+    def _select_suggestion(self, item: dict):
+        self._close_autocomplete()
+        name = item["name"]
+        appid = str(item["id"])
+        self.name_entry.delete(0, "end")
+        self.name_entry.insert(0, name)
+        self.appid_entry.delete(0, "end")
+        self.appid_entry.insert(0, appid)
+        self.results_combo.set(f"{name} (ID: {appid})")
+        self.status_lbl.configure(text=self.t("match_found_status", name=name, id=appid), text_color=ACCENT_GREEN)
+        self._sync_official_app_details(appid, update_name=False)
+        self._reset_and_load_previews()
+
+    def _close_autocomplete(self):
+        if self._autocomplete_popup is not None:
+            try:
+                self._autocomplete_popup.destroy()
+            except Exception:
+                pass
+            self._autocomplete_popup = None
+
+    def _on_global_click(self, event):
+        if self._autocomplete_popup is not None:
+            try:
+                widget = event.widget
+                if str(widget).startswith(str(self._autocomplete_popup)) or widget == self.name_entry._entry:
+                    return
+            except Exception:
+                pass
+            self._close_autocomplete()
+
+    # --- Remplacement manuel d'un visuel au clic ---
+    def _pick_custom_artwork(self, index: int):
+        file_path = filedialog.askopenfilename(
+            title=self.t("select_img_dialog"),
+            filetypes=[("Images", "*.png *.jpg *.jpeg *.webp"), ("All files", "*.*")],
+        )
+        if not file_path:
+            return
+
+        chosen = Path(file_path)
+        try:
+            pil_img = Image.open(chosen)
+            ctk_img = ctk.CTkImage(light_image=pil_img, dark_image=pil_img, size=self.grid_sizes[index])
+            self.custom_artworks[index] = chosen
+            self.preview_refs[index] = ctk_img
+            self.preview_labels[index].configure(image=ctk_img, text="")
+            grid_keys = ["grid_cover", "grid_hero", "grid_logo", "grid_header"]
+            self.preview_caption_labels[index].configure(
+                text=f"■ {self.t(grid_keys[index])}{self.t('local_custom_tag')}"
+            )
+        except Exception as exc:
+            messagebox.showerror(self.t("err_title"), str(exc))
+
+    def _reset_and_load_previews(self):
+        self.custom_artworks = [None, None, None, None]
+        grid_keys = ["grid_cover", "grid_hero", "grid_logo", "grid_header"]
+        for cap_lbl, gkey in zip(self.preview_caption_labels, grid_keys):
+            cap_lbl.configure(text=f"■ {self.t(gkey)}")
+        self._load_previews()
 
     # --- Gestion des mises à jour GitHub ---
     def _check_updates(self, silent: bool = False):
         if not silent:
-            self.btn_update.configure(state="disabled", text="Vérif...")
-            self.status_lbl.configure(text="Recherche de mises à jour sur GitHub...", text_color=ACCENT_BLUE)
+            self.btn_update.configure(state="disabled", text=self.t("checking_updates"))
+            self.status_lbl.configure(text=self.t("searching_updates"), text_color=ACCENT_BLUE)
 
         def worker():
             try:
@@ -869,36 +1538,32 @@ class App(ctk.CTk):
 
     def _on_update_check_failed(self, err: str):
         self.btn_update.configure(state="normal", text=f"↻ v{APP_VERSION}")
-        self.status_lbl.configure(text=f"Échec vérification MAJ : {err}", text_color="#FF5252")
+        self.status_lbl.configure(text=self.t("update_check_failed", err=err), text_color="#FF5252")
 
     def _on_update_checked(self, release: dict | None, silent: bool):
         self.btn_update.configure(state="normal", text=f"↻ v{APP_VERSION}")
         if not release:
             if not silent:
-                self.status_lbl.configure(text=f"Vous utilisez déjà la dernière version (v{APP_VERSION}).", text_color=ACCENT_GREEN)
-                messagebox.showinfo("Mise à jour", f"Steam Auto-Grid v{APP_VERSION} est déjà à jour !")
+                self.status_lbl.configure(text=self.t("up_to_date_status"), text_color=ACCENT_GREEN)
+                messagebox.showinfo(self.t("up_to_date_title"), self.t("up_to_date_msg"))
             return
 
         new_tag = release["tag"]
         self.btn_update.configure(text=f"⬆ {new_tag}", fg_color=ACCENT_GREEN, text_color="#050806")
-        self.status_lbl.configure(text=f"Nouvelle version disponible : {new_tag}", text_color=ACCENT_GREEN)
+        self.status_lbl.configure(text=self.t("update_avail_status", tag=new_tag), text_color=ACCENT_GREEN)
 
         is_frozen = getattr(sys, "frozen", False)
         if is_frozen and release.get("exe_url"):
             ask = messagebox.askyesno(
-                "Mise à jour disponible",
-                f"Une nouvelle version ({new_tag}) de Steam Auto-Grid est disponible sur GitHub !\n\n"
-                f"Version actuelle : v{APP_VERSION}\n"
-                f"Nouvelle version : {new_tag}\n\n"
-                "Voulez-vous la télécharger et redémarrer automatiquement maintenant ?",
+                self.t("update_avail_title"),
+                self.t("update_avail_auto_msg", tag=new_tag, cur=APP_VERSION),
             )
             if ask:
                 self._perform_auto_update(release["exe_url"], new_tag)
         else:
             ask = messagebox.askyesno(
-                "Mise à jour disponible",
-                f"Une nouvelle version ({new_tag}) est disponible sur GitHub !\n\n"
-                "Voulez-vous ouvrir la page de téléchargement ?",
+                self.t("update_avail_title"),
+                self.t("update_avail_web_msg", tag=new_tag),
             )
             if ask:
                 webbrowser.open(release["html_url"])
@@ -906,10 +1571,10 @@ class App(ctk.CTk):
     def _perform_auto_update(self, exe_url: str, new_tag: str):
         self.btn_update.configure(state="disabled")
         self.btn_inject.configure(state="disabled")
-        self.status_lbl.configure(text=f"Téléchargement de {new_tag} (0%)...", text_color=ACCENT_BLUE)
+        self.status_lbl.configure(text=self.t("downloading_update", tag=new_tag, pct=0), text_color=ACCENT_BLUE)
 
         def on_progress(pct: int):
-            self.after(0, lambda: self.status_lbl.configure(text=f"Téléchargement de {new_tag} ({pct}%)...", text_color=ACCENT_BLUE))
+            self.after(0, lambda: self.status_lbl.configure(text=self.t("downloading_update", tag=new_tag, pct=pct), text_color=ACCENT_BLUE))
 
         def worker():
             try:
@@ -922,15 +1587,15 @@ class App(ctk.CTk):
         threading.Thread(target=worker, daemon=True).start()
 
     def _finish_auto_update(self):
-        self.status_lbl.configure(text="Mise à jour téléchargée ! Redémarrage...", text_color=ACCENT_GREEN)
+        self.status_lbl.configure(text=self.t("update_restarting"), text_color=ACCENT_GREEN)
         self.destroy()
         sys.exit(0)
 
     def _on_update_error(self, err: str):
         self.btn_update.configure(state="normal")
         self.btn_inject.configure(state="normal")
-        self.status_lbl.configure(text=f"Erreur mise à jour : {err}", text_color="#FF5252")
-        messagebox.showerror("Erreur de mise à jour", f"Impossible d'installer la mise à jour automatiquement :\n{err}")
+        self.status_lbl.configure(text=self.t("update_err_status", err=err), text_color="#FF5252")
+        messagebox.showerror(self.t("update_err_title"), self.t("update_err_msg", err=err))
 
     # --- Contexte & Dossier de jeu ---
     def _check_initial_context(self):
@@ -940,12 +1605,14 @@ class App(ctk.CTk):
             self._load_game_folder(cwd)
 
     def _browse_folder(self):
-        folder = filedialog.askdirectory(title="Sélectionner le dossier racine du jeu")
+        folder = filedialog.askdirectory(title=self.t("browse_dialog"))
         if folder:
             self._load_game_folder(Path(folder))
 
     def _load_game_folder(self, folder: Path):
         self.game_dir = folder
+        self.custom_artworks = [None, None, None, None]
+        self.cached_clienticon_hash = ""
         self.dir_entry.delete(0, "end")
         self.dir_entry.insert(0, str(folder))
 
@@ -954,8 +1621,8 @@ class App(ctk.CTk):
             self.exe_combo.configure(values=[p.name for p in self.exe_list])
             self.exe_combo.set(self.exe_list[0].name)
         else:
-            self.exe_combo.configure(values=["Aucun exécutable trouvé"])
-            self.exe_combo.set("Aucun exécutable trouvé")
+            self.exe_combo.configure(values=[self.t("no_exe")])
+            self.exe_combo.set(self.t("no_exe"))
 
         inferred_name = SteamBackend.infer_game_name(folder)
         self.name_entry.delete(0, "end")
@@ -963,40 +1630,46 @@ class App(ctk.CTk):
 
         is_local_vr = SteamBackend.detect_local_vr(folder)
         self.vr_var.set(is_local_vr)
-        self.vr_badge.configure(text="🥽 Jeu VR détecté" if is_local_vr else "")
+        self.vr_badge_mode = "local" if is_local_vr else None
+        self.vr_badge.configure(text=self.t("vr_local_badge") if is_local_vr else "")
 
         local_id, source_file = SteamBackend.detect_local_appid(folder)
         if local_id:
             self.appid_entry.delete(0, "end")
             self.appid_entry.insert(0, local_id)
-            self.status_lbl.configure(text=f"AppID détecté localement ({source_file}) : {local_id}", text_color=ACCENT_GREEN)
+            self.status_lbl.configure(text=self.t("local_id_found", file=source_file, id=local_id), text_color=ACCENT_GREEN)
             self._sync_official_app_details(local_id, update_name=True)
-            self._load_previews()
+            self._reset_and_load_previews()
         else:
             self._trigger_search()
 
     def _sync_official_app_details(self, appid: str, update_name: bool = False):
-        """Interroge l'API Steam pour récupérer le nom officiel exact du jeu et sa compatibilité VR."""
+        current_lang = self.lang
+
         def worker():
-            details = SteamBackend.fetch_steam_app_details(appid)
+            details = SteamBackend.fetch_steam_app_details(appid, lang=current_lang)
             if not details:
                 return
             official_name = details.get("name")
             api_vr = details.get("is_vr", False)
+            clienticon_hash = details.get("clienticon", "")
 
             def apply_details():
+                if clienticon_hash:
+                    self.cached_clienticon_hash = clienticon_hash
                 if update_name and official_name:
                     self.name_entry.delete(0, "end")
                     self.name_entry.insert(0, official_name)
                     self.results_combo.configure(values=[f"{official_name} (ID: {appid})"])
                     self.results_combo.set(f"{official_name} (ID: {appid})")
                     self.status_lbl.configure(
-                        text=f"Identifié : {official_name} (AppID: {appid})",
+                        text=self.t("identified_status", name=official_name, id=appid),
                         text_color=ACCENT_GREEN,
                     )
                 if api_vr:
                     self.vr_var.set(True)
-                    self.vr_badge.configure(text="🥽 Compatible VR (Steam Store)")
+                    self.vr_badge_mode = "store"
+                    self.vr_badge.configure(text=self.t("vr_store_badge"))
 
             self.after(0, apply_details)
 
@@ -1006,24 +1679,25 @@ class App(ctk.CTk):
         query = self.name_entry.get().strip()
         if not query:
             return
-        self.status_lbl.configure(text=f"Recherche de '{query}' sur Steam...", text_color=ACCENT_BLUE)
+        self.status_lbl.configure(text=self.t("searching_steam", query=query), text_color=ACCENT_BLUE)
+        current_lang = self.lang
 
         def worker():
             try:
-                items = SteamBackend.search_steam_store(query)
+                items = SteamBackend.search_steam_store(query, lang=current_lang)
                 self.after(0, lambda: self._apply_search_results(items))
             except Exception as exc:
                 err_msg = str(exc) or type(exc).__name__
-                self.after(0, lambda: self.status_lbl.configure(text=f"Erreur recherche : {err_msg}", text_color="#FF5252"))
+                self.after(0, lambda: self.status_lbl.configure(text=self.t("search_err", err=err_msg), text_color="#FF5252"))
 
         threading.Thread(target=worker, daemon=True).start()
 
     def _apply_search_results(self, items: list[dict]):
         self.search_results = items
         if not items:
-            self.results_combo.configure(values=["Aucun résultat trouvé"])
-            self.results_combo.set("Aucun résultat trouvé")
-            self.status_lbl.configure(text="Aucun jeu trouvé automatiquement. Saisissez l'AppID manuellement.", text_color=ACCENT_ORANGE)
+            self.results_combo.configure(values=[self.t("no_results")])
+            self.results_combo.set(self.t("no_results"))
+            self.status_lbl.configure(text=self.t("no_match_status"), text_color=ACCENT_ORANGE)
             return
 
         labels = [f"{it['name']} (ID: {it['id']})" for it in items]
@@ -1036,9 +1710,9 @@ class App(ctk.CTk):
         self.name_entry.insert(0, first_name)
         self.appid_entry.delete(0, "end")
         self.appid_entry.insert(0, first_id)
-        self.status_lbl.configure(text=f"Correspondance trouvée : {first_name} ({first_id})", text_color=ACCENT_GREEN)
+        self.status_lbl.configure(text=self.t("match_found_status", name=first_name, id=first_id), text_color=ACCENT_GREEN)
         self._sync_official_app_details(first_id, update_name=False)
-        self._load_previews()
+        self._reset_and_load_previews()
 
     def _on_result_selected(self, choice: str):
         m = re.search(r"^(.*)\s+\(ID:\s*(\d+)\)$", choice)
@@ -1050,7 +1724,7 @@ class App(ctk.CTk):
             self.appid_entry.delete(0, "end")
             self.appid_entry.insert(0, selected_id)
             self._sync_official_app_details(selected_id, update_name=False)
-            self._load_previews()
+            self._reset_and_load_previews()
 
     def _load_previews(self):
         appid = self.appid_entry.get().strip()
@@ -1058,21 +1732,27 @@ class App(ctk.CTk):
             return
 
         urls = [
-            (f"https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}/library_600x900.jpg", (82, 122)),
-            (f"https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}/library_hero.jpg", (155, 50)),
-            (f"https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}/logo.png", (135, 72)),
-            (f"https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}/header.jpg", (145, 68)),
+            f"https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}/library_600x900.jpg",
+            f"https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}/library_hero.jpg",
+            f"https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}/logo.png",
+            f"https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}/header.jpg",
         ]
 
         def worker():
             loaded = []
-            for url, size in urls:
+            for idx, (url, size) in enumerate(zip(urls, self.grid_sizes)):
+                if self.custom_artworks[idx] and self.custom_artworks[idx].exists():
+                    try:
+                        pil_img = Image.open(self.custom_artworks[idx])
+                        loaded.append(ctk.CTkImage(light_image=pil_img, dark_image=pil_img, size=size))
+                        continue
+                    except Exception:
+                        pass
                 try:
                     r = requests.get(url, timeout=6)
                     r.raise_for_status()
                     pil_img = Image.open(BytesIO(r.content))
-                    ctk_img = ctk.CTkImage(light_image=pil_img, dark_image=pil_img, size=size)
-                    loaded.append(ctk_img)
+                    loaded.append(ctk.CTkImage(light_image=pil_img, dark_image=pil_img, size=size))
                 except Exception:
                     loaded.append(None)
             self.after(0, lambda: self._render_previews(loaded))
@@ -1085,44 +1765,69 @@ class App(ctk.CTk):
             if img:
                 lbl.configure(image=img, text="")
             else:
-                lbl.configure(image=None, text="Non disponible")
+                lbl.configure(image=None, text=self.t("not_available"))
 
     def _start_injection(self):
         if not self.steam_path or not self.user_dir:
-            messagebox.showerror("Erreur", "Installation Steam ou profil utilisateur introuvable.")
+            messagebox.showerror(self.t("err_title"), self.t("err_no_steam"))
             return
         if not self.game_dir or not self.exe_list:
-            messagebox.showwarning("Attention", "Veuillez sélectionner un dossier de jeu valide contenant un .exe.")
+            messagebox.showwarning(self.t("warn_title"), self.t("warn_no_exe"))
             return
 
         appid = self.appid_entry.get().strip()
         app_name = self.name_entry.get().strip()
         if not appid.isdigit() or not app_name:
-            messagebox.showwarning("Attention", "Veuillez renseigner le nom du jeu et un Steam AppID numérique valide.")
+            messagebox.showwarning(self.t("warn_title"), self.t("warn_invalid_fields"))
             return
 
         selected_exe_name = self.exe_combo.get()
         exe_path = next((p for p in self.exe_list if p.name == selected_exe_name), self.exe_list[0])
         is_vr = self.vr_var.get()
+        neutralize_cloud = self.cloud_fix_var.get()
+        launch_options = self.launch_entry.get().strip()
+        raw_tags = self.tags_entry.get().strip()
+        tags = [t.strip() for t in raw_tags.split(",") if t.strip()]
+        custom_files = list(self.custom_artworks)
+        clienticon_hash = self.cached_clienticon_hash
 
         self.btn_inject.configure(state="disabled")
-        self.status_lbl.configure(text="Fermeture obligatoire de Steam / SteamVR en cours...", text_color=ACCENT_BLUE)
+        self.status_lbl.configure(text=self.t("status_closing_steam"), text_color=ACCENT_BLUE)
 
         def worker():
             try:
                 SteamBackend.force_close_steam(self.steam_path)
 
-                self.after(0, lambda: self.status_lbl.configure(text="Injection du raccourci dans Steam...", text_color=ACCENT_BLUE))
-                non_steam_id = SteamBackend.inject_shortcut(self.user_dir, app_name, exe_path, is_vr=is_vr)
-
-                if is_vr:
-                    self.after(0, lambda: self.status_lbl.configure(text="Enregistrement du manifeste OpenVR dans SteamVR...", text_color=ACCENT_BLUE))
-                    SteamBackend.register_steamvr_app(self.steam_path, non_steam_id, app_name, exe_path)
-
-                self.after(0, lambda: self.status_lbl.configure(text="Téléchargement des 4 jaquettes officielles...", text_color=ACCENT_BLUE))
                 grid_dir = self.user_dir / "config" / "grid"
                 grid_dir.mkdir(parents=True, exist_ok=True)
+                non_steam_id = SteamBackend.compute_valve_shortcut_id(exe_path, app_name)
 
+                self.after(0, lambda: self.status_lbl.configure(text=self.t("status_generating_icon"), text_color=ACCENT_BLUE))
+                square_ico_path = SteamBackend.build_square_icon(
+                    grid_dir=grid_dir,
+                    non_steam_id=non_steam_id,
+                    appid=appid,
+                    exe_path=exe_path,
+                    clienticon_hash=clienticon_hash,
+                    custom_cover_path=custom_files[0],
+                )
+
+                self.after(0, lambda: self.status_lbl.configure(text=self.t("status_injecting_shortcut"), text_color=ACCENT_BLUE))
+                non_steam_id = SteamBackend.inject_shortcut(
+                    user_dir=self.user_dir,
+                    app_name=app_name,
+                    exe_path=exe_path,
+                    is_vr=is_vr,
+                    launch_options=launch_options,
+                    tags=tags,
+                    icon_path=square_ico_path,
+                )
+
+                if is_vr:
+                    self.after(0, lambda: self.status_lbl.configure(text=self.t("status_registering_vr"), text_color=ACCENT_BLUE))
+                    SteamBackend.register_steamvr_app(self.steam_path, non_steam_id, app_name, exe_path)
+
+                self.after(0, lambda: self.status_lbl.configure(text=self.t("status_downloading_art"), text_color=ACCENT_BLUE))
                 assets = [
                     (f"https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}/library_600x900.jpg", f"{non_steam_id}p.jpg"),
                     (f"https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}/library_hero.jpg", f"{non_steam_id}_hero.jpg"),
@@ -1131,41 +1836,53 @@ class App(ctk.CTk):
                 ]
 
                 ok_count = 0
-                for url, filename in assets:
+                for idx, (url, filename) in enumerate(assets):
+                    target_path = grid_dir / filename
+                    local_override = custom_files[idx]
+                    if local_override and local_override.exists():
+                        try:
+                            shutil.copy2(local_override, target_path)
+                            ok_count += 1
+                            continue
+                        except Exception:
+                            pass
                     try:
                         r = requests.get(url, timeout=8)
                         r.raise_for_status()
-                        (grid_dir / filename).write_bytes(r.content)
+                        target_path.write_bytes(r.content)
                         ok_count += 1
                     except Exception:
                         pass
 
-                self.after(0, lambda: self.status_lbl.configure(text="Relancement automatique de Steam...", text_color=ACCENT_BLUE))
+                if neutralize_cloud and self.game_dir:
+                    SteamBackend.neutralize_steam_appid_txt(self.game_dir)
+
+                self.after(0, lambda: self.status_lbl.configure(text=self.t("status_restarting_steam"), text_color=ACCENT_BLUE))
                 SteamBackend.launch_steam(self.steam_path)
 
                 self.after(0, lambda: self._on_injection_done(app_name, non_steam_id, ok_count, is_vr))
             except Exception as exc:
-                err_msg = str(exc) or f"{type(exc).__name__} (aucun détail renvoyé)"
+                err_msg = str(exc) or f"{type(exc).__name__}"
                 self.after(0, lambda: self._on_injection_error(err_msg))
 
         threading.Thread(target=worker, daemon=True).start()
 
     def _on_injection_done(self, app_name: str, non_steam_id: int, ok_count: int, is_vr: bool):
         self.btn_inject.configure(state="normal")
-        vr_txt = " + SteamVR (Manifeste VR)" if is_vr else ""
+        vr_txt = " + SteamVR" if is_vr else ""
         self.status_lbl.configure(
-            text=f"Terminé ! '{app_name}' ajouté (ID: {non_steam_id}){vr_txt} — {ok_count}/4 visuels.",
+            text=self.t("done_status", name=app_name, id=non_steam_id, vr=vr_txt, ok=ok_count),
             text_color=ACCENT_GREEN,
         )
         messagebox.showinfo(
-            "Opération terminée",
-            f"'{app_name}' a été ajouté à votre bibliothèque Steam{vr_txt} avec {ok_count}/4 visuels.\n\nSteam vient d'être relancé automatiquement.",
+            self.t("done_title"),
+            self.t("done_msg", name=app_name, vr=vr_txt, ok=ok_count),
         )
 
     def _on_injection_error(self, err: str):
         self.btn_inject.configure(state="normal")
-        self.status_lbl.configure(text=f"Erreur : {err}", text_color="#FF5252")
-        messagebox.showerror("Erreur lors de l'injection", err)
+        self.status_lbl.configure(text=f"Error: {err}", text_color="#FF5252")
+        messagebox.showerror(self.t("inject_err_title"), err)
 
 
 if __name__ == "__main__":
