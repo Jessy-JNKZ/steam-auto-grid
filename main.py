@@ -27,7 +27,7 @@ from tkinter import filedialog, messagebox
 from PIL import Image
 
 # Version et dépôt GitHub pour l'auto-updater
-APP_VERSION = "1.1.4"
+APP_VERSION = "1.1.9"
 GITHUB_REPO = "Jessy-JNKZ/steam-auto-grid"
 GITHUB_API_LATEST = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases"
@@ -64,6 +64,15 @@ GENERIC_SUBFOLDERS = {
     "windowsnoeditor",
 }
 
+SYSTEM_COLLECTIONS_IGNORE = {
+    "favorite",
+    "favorites",
+    "favoris",
+    "hidden",
+    "masqués",
+    "masques",
+}
+
 STRINGS = {
     "fr": {
         "window_title": f"Steam Auto-Grid v{APP_VERSION} — Non-Steam Shortcut & Artwork Injector | par Jessy JONKISZ",
@@ -88,11 +97,11 @@ STRINGS = {
         "launch_label": "Options lancement :",
         "launch_placeholder": "Optionnel (ex: -vr -dx11 -fullscreen)",
         "tags_label": "Collections :",
-        "tags_placeholder": "Optionnel (ex: Non-Steam, VR)",
+        "tags_placeholder": "Cliquez ou tapez pour choisir ou créer une collection (Tab = valider)...",
         "vr_checkbox": "Inclure dans SteamVR (OpenVR + Manifeste VR)",
         "vr_local_badge": "🥽 Jeu VR détecté",
         "vr_store_badge": "🥽 Compatible VR (Steam)",
-        "cloud_fix_checkbox": "Neutraliser steam_appid.txt (.bak) après injection (évite l'erreur Steam Cloud)",
+        "cloud_fix_checkbox": "Neutraliser steam_appid.txt (.bak) après injection (évite doublon « Acheter » & erreur Steam Cloud)",
         "card3_title": "3. Aperçu des 4 visuels (cliquez sur un cadre pour remplacer par une image locale)",
         "preview_btn": "Recharger Steam",
         "grid_cover": "Couverture (600x900)",
@@ -142,8 +151,8 @@ STRINGS = {
         "warn_no_exe": "Veuillez sélectionner un dossier de jeu valide contenant un .exe.",
         "warn_invalid_fields": "Veuillez renseigner le nom du jeu et un Steam AppID numérique valide.",
         "status_closing_steam": "Fermeture obligatoire de Steam / SteamVR en cours...",
-        "status_injecting_shortcut": "Injection du raccourci, options & collections dans Steam...",
-        "status_registering_vr": "Enregistrement du manifeste OpenVR dans SteamVR...",
+        "status_injecting_shortcut": "Injection du raccourci, options, collections & Jeux récents...",
+        "status_registering_vr": "Enregistrement du manifeste OpenVR & Jeux récents SteamVR...",
         "status_generating_icon": "Extraction / téléchargement de l'icône haute résolution...",
         "status_downloading_art": "Injection des 4 jaquettes dans la grille Steam...",
         "status_restarting_steam": "Relancement automatique de Steam...",
@@ -175,11 +184,11 @@ STRINGS = {
         "launch_label": "Launch Options:",
         "launch_placeholder": "Optional (e.g. -vr -dx11 -fullscreen)",
         "tags_label": "Collections:",
-        "tags_placeholder": "Optional (e.g. Non-Steam, VR)",
+        "tags_placeholder": "Click or type to pick or create a collection (Tab = select)...",
         "vr_checkbox": "Include in SteamVR Library (OpenVR + VR Manifest)",
         "vr_local_badge": "🥽 VR Game Detected",
         "vr_store_badge": "🥽 VR Supported (Steam)",
-        "cloud_fix_checkbox": "Neutralize steam_appid.txt (.bak) after injection (prevents Steam Cloud error)",
+        "cloud_fix_checkbox": "Neutralize steam_appid.txt (.bak) after injection (prevents duplicate 'Purchase' entry & Steam Cloud error)",
         "card3_title": "3. 4 Official Artworks Preview (click any frame to pick a local image)",
         "preview_btn": "Reload Steam",
         "grid_cover": "Cover (600x900)",
@@ -229,8 +238,8 @@ STRINGS = {
         "warn_no_exe": "Please select a valid game folder containing an .exe file.",
         "warn_invalid_fields": "Please enter a game name and a valid numeric Steam AppID.",
         "status_closing_steam": "Closing Steam / SteamVR safely...",
-        "status_injecting_shortcut": "Injecting shortcut, launch options & collections into Steam...",
-        "status_registering_vr": "Registering OpenVR manifest in SteamVR...",
+        "status_injecting_shortcut": "Injecting shortcut, launch options, collections & Recent Games...",
+        "status_registering_vr": "Registering OpenVR manifest & SteamVR Recent Games...",
         "status_generating_icon": "Extracting / downloading high-resolution square icon...",
         "status_downloading_art": "Injecting the 4 artworks into Steam grid...",
         "status_restarting_steam": "Relaunching Steam automatically...",
@@ -310,6 +319,7 @@ class AutoUpdater:
     @staticmethod
     def download_and_replace_exe(exe_url: str, progress_callback=None):
         current_exe = Path(sys.executable).resolve()
+        current_pid = os.getpid()
         temp_dir = Path(tempfile.gettempdir())
         new_exe = temp_dir / f"Steam-Auto-Grid-update-{int(time.time())}.exe"
 
@@ -334,24 +344,30 @@ class AutoUpdater:
             }:
                 clean_env.pop(key, None)
 
-        bat_path = temp_dir / "steam_auto_grid_updater.bat"
+        bat_path = temp_dir / f"steam_auto_grid_updater_{current_pid}.bat"
         bat_content = f"""@echo off
 set "_MEIPASS="
 set "_MEIPASS2="
 set "_PYI_ARCHIVE_FILE="
 set "_PYI_PARENT_PROCESS_LEVEL="
-timeout /t 2 /nobreak > nul
+taskkill /F /PID {current_pid} > nul 2>&1
+set /a tries=0
 :loop
-move /Y "{new_exe}" "{current_exe}" > nul 2>&1
-if errorlevel 1 (
-    timeout /t 1 /nobreak > nul
-    goto loop
-)
-timeout /t 1 /nobreak > nul
-explorer.exe "{current_exe}"
+set /a tries+=1
+if %tries% GTR 15 goto fail
+ping 127.0.0.1 -n 2 > nul
+copy /Y "{new_exe}" "{current_exe}" > nul 2>&1
+if errorlevel 1 goto loop
+del /F /Q "{new_exe}" > nul 2>&1
+start "" "{current_exe}"
 del "%~f0"
+exit /b 0
+:fail
+start "" "{new_exe}"
+del "%~f0"
+exit /b 1
 """
-        bat_path.write_text(bat_content, encoding="utf-8")
+        bat_path.write_text(bat_content, encoding="ascii", errors="ignore")
         subprocess.Popen(
             ["cmd.exe", "/c", str(bat_path)],
             env=clean_env,
@@ -360,7 +376,7 @@ del "%~f0"
 
 
 class SteamBackend:
-    """Gère la détection Steam, le cycle de vie du processus, l'icône HD, VR, shortcuts.vdf et l'API."""
+    """Gère la détection Steam, le cycle de vie du processus, l'icône HD, VR, collections, récents & API."""
 
     @staticmethod
     def get_steam_path() -> Path | None:
@@ -470,6 +486,201 @@ class SteamBackend:
         steam_exe = steam_path / "steam.exe"
         if steam_exe.exists():
             subprocess.Popen([str(steam_exe)], creationflags=subprocess.CREATE_NO_WINDOW)
+
+    @staticmethod
+    def get_existing_collections(user_dir: Path) -> list[str]:
+        """Récupère les collections utilisateur actives dans cloud-storage-namespace-1.json."""
+        found: dict[str, str] = {}
+
+        def register_name(raw_name: str):
+            cleaned = raw_name.strip()
+            if not cleaned or len(cleaned) > 80:
+                return
+            key = cleaned.lower()
+            if key in SYSTEM_COLLECTIONS_IGNORE:
+                return
+            if key not in found:
+                found[key] = cleaned
+
+        cloud_file = user_dir / "config" / "cloudstorage" / "cloud-storage-namespace-1.json"
+        if cloud_file.exists():
+            try:
+                data = json.loads(cloud_file.read_text(encoding="utf-8", errors="ignore"))
+                entries = data if isinstance(data, list) else [data]
+                for entry in entries:
+                    if not isinstance(entry, list) or len(entry) < 2:
+                        continue
+                    key_name = str(entry[0])
+                    payload = entry[1]
+                    if key_name.startswith("user-collections.") and isinstance(payload, dict):
+                        if payload.get("is_deleted") is True:
+                            continue
+                        val_str = payload.get("value")
+                        if isinstance(val_str, str):
+                            try:
+                                parsed_val = json.loads(val_str)
+                                if isinstance(parsed_val, dict):
+                                    if parsed_val.get("deleted") is True or parsed_val.get("is_deleted") is True:
+                                        continue
+                                    name_val = parsed_val.get("name")
+                                    if isinstance(name_val, str):
+                                        register_name(name_val)
+                            except Exception:
+                                pass
+            except Exception:
+                pass
+
+        return sorted(found.values(), key=lambda s: s.lower())
+
+    @staticmethod
+    def apply_collections_in_cloudstorage(user_dir: Path, collection_names: list[str], non_steam_id: int | None = None):
+        """Crée la collection si absente et y ajoute l'ID du jeu dans 'added'."""
+        cleaned_list = [c.strip() for c in collection_names if c.strip()]
+        if not cleaned_list:
+            return
+
+        cloud_dir = user_dir / "config" / "cloudstorage"
+        cloud_file = cloud_dir / "cloud-storage-namespace-1.json"
+        if not cloud_file.exists():
+            return
+
+        app_ids_to_add: list[int] = []
+        if non_steam_id is not None:
+            unsigned_id = int(non_steam_id & 0xFFFFFFFF)
+            signed_id = struct.unpack("<i", struct.pack("<I", unsigned_id))[0]
+            app_ids_to_add = [unsigned_id, signed_id]
+
+        try:
+            data = json.loads(cloud_file.read_text(encoding="utf-8"))
+            if not isinstance(data, list):
+                return
+
+            shutil.copy2(cloud_file, cloud_dir / "cloud-storage-namespace-1.json.bak")
+            now_ts = int(time.time())
+            max_suffix = 0
+
+            col_index_by_lower: dict[str, int] = {}
+            for idx, entry in enumerate(data):
+                if not isinstance(entry, list) or len(entry) < 2:
+                    continue
+                k = str(entry[0])
+                if k.startswith("user-collections."):
+                    m = re.search(r"(\d+)$", k)
+                    if m:
+                        max_suffix = max(max_suffix, int(m.group(1)))
+                    payload = entry[1]
+                    if isinstance(payload, dict) and isinstance(payload.get("value"), str):
+                        try:
+                            parsed = json.loads(payload["value"])
+                            if isinstance(parsed, dict):
+                                cname = str(parsed.get("name", "")).strip()
+                                if cname:
+                                    col_index_by_lower[cname.lower()] = idx
+                        except Exception:
+                            pass
+
+            for cname in cleaned_list:
+                ckey = cname.lower()
+                if ckey in col_index_by_lower:
+                    entry = data[col_index_by_lower[ckey]]
+                    payload = entry[1]
+                    if isinstance(payload, dict) and isinstance(payload.get("value"), str):
+                        parsed = json.loads(payload["value"])
+                        added = parsed.get("added")
+                        if not isinstance(added, list):
+                            added = []
+                        removed = parsed.get("removed")
+                        if not isinstance(removed, list):
+                            removed = []
+
+                        for aid in app_ids_to_add:
+                            if aid not in added:
+                                added.append(aid)
+                            if aid in removed:
+                                removed.remove(aid)
+
+                        parsed["added"] = added
+                        parsed["removed"] = removed
+                        payload["is_deleted"] = False
+                        payload["timestamp"] = now_ts
+                        payload["value"] = json.dumps(parsed, ensure_ascii=False)
+                        payload["version"] = int(payload.get("version", 0)) + 1
+                else:
+                    max_suffix += 1
+                    new_id = f"sag-{now_ts}-{max_suffix}"
+                    col_obj = {
+                        "id": new_id,
+                        "name": cname,
+                        "added": list(app_ids_to_add),
+                        "removed": [],
+                    }
+                    data.append(
+                        [
+                            f"user-collections.{new_id}",
+                            {
+                                "key": f"user-collections.{new_id}",
+                                "timestamp": now_ts,
+                                "value": json.dumps(col_obj, ensure_ascii=False),
+                                "version": 1,
+                            },
+                        ]
+                    )
+                    col_index_by_lower[ckey] = len(data) - 1
+
+            cloud_file.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        except Exception:
+            pass
+
+    @staticmethod
+    def update_last_played_in_localconfig(user_dir: Path, non_steam_id: int, timestamp: int | None = None):
+        """Met à jour LastPlayed dans localconfig.vdf pour faire remonter l'entrée en tête de 'Jeux récents'."""
+        localconfig_file = user_dir / "config" / "localconfig.vdf"
+        if not localconfig_file.exists():
+            return
+
+        ts = int(timestamp if timestamp is not None else time.time())
+        signed_id = struct.unpack("<i", struct.pack("<I", non_steam_id & 0xFFFFFFFF))[0]
+        candidate_ids = [str(signed_id), str(non_steam_id & 0xFFFFFFFF)]
+
+        try:
+            shutil.copy2(localconfig_file, user_dir / "config" / "localconfig.vdf.bak")
+            text = localconfig_file.read_text(encoding="utf-8", errors="ignore")
+
+            for app_id_str in candidate_ids:
+                pattern = re.compile(
+                    rf'(\"{re.escape(app_id_str)}\"\s*\n?\s*\{{)(.*?)(\n\s*\}})',
+                    re.DOTALL,
+                )
+                match = pattern.search(text)
+                if match:
+                    block_head, block_body, block_tail = match.group(1), match.group(2), match.group(3)
+                    if re.search(r'\"LastPlayed\"\s*\"[^\"]*\"', block_body):
+                        new_body = re.sub(
+                            r'(\"{1}LastPlayed\"{1}\s*\"{1})[^\"]*(\"{1})',
+                            rf"\g<1>{ts}\g<2>",
+                            block_body,
+                            count=1,
+                        )
+                    else:
+                        new_body = block_body + f'\n\t\t\t\t\t\t"LastPlayed"\t\t"{ts}"'
+                    text = text[: match.start()] + block_head + new_body + block_tail + text[match.end() :]
+                    localconfig_file.write_text(text, encoding="utf-8")
+                    return
+
+            apps_pattern = re.compile(r'(\"\Apps\"\s*\n?\s*\{)', re.DOTALL)
+            apps_match = apps_pattern.search(text)
+            if apps_match:
+                insert_pos = apps_match.end()
+                new_app_block = (
+                    f'\n\t\t\t\t\t"{candidate_ids[0]}"\n'
+                    f'\t\t\t\t\t{{\n'
+                    f'\t\t\t\t\t\t"LastPlayed"\t\t"{ts}"\n'
+                    f'\t\t\t\t\t}}'
+                )
+                text = text[:insert_pos] + new_app_block + text[insert_pos:]
+                localconfig_file.write_text(text, encoding="utf-8")
+        except Exception:
+            pass
 
     @staticmethod
     def infer_game_name(folder: Path) -> str:
@@ -597,11 +808,26 @@ class SteamBackend:
         return None, None
 
     @staticmethod
+    def get_game_root_for_cleanup(game_dir: Path) -> Path:
+        """Remonte à la racine réelle du jeu si l'utilisateur a choisi Binaries/Win64."""
+        parts = list(game_dir.parts)
+        lower_parts = [p.lower() for p in parts]
+        if "binaries" in lower_parts:
+            bin_idx = lower_parts.index("binaries")
+            if bin_idx >= 2:
+                return Path(*parts[:bin_idx - 1])
+            if bin_idx >= 1:
+                return Path(*parts[:bin_idx])
+        return game_dir
+
+    @staticmethod
     def neutralize_steam_appid_txt(game_dir: Path) -> int:
+        """Renomme tous les steam_appid.txt en .bak depuis la racine du jeu pour éviter l'entrée 'Acheter' en doublon."""
         renamed = 0
-        for root, dirs, files in os.walk(game_dir):
-            depth = Path(root).relative_to(game_dir).parts
-            if len(depth) > 3:
+        search_root = SteamBackend.get_game_root_for_cleanup(game_dir)
+        for root, dirs, files in os.walk(search_root):
+            depth = Path(root).relative_to(search_root).parts
+            if len(depth) > 5:
                 dirs[:] = []
                 continue
             for file in files:
@@ -636,7 +862,6 @@ class SteamBackend:
         resolved: dict[str, str] = {}
         base_cdn = f"https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/{appid}"
 
-        # 1. API SteamCMD (expose common.library_assets_full avec les hashes exacts de la bibliothèque Steam)
         try:
             r = requests.get(f"https://api.steamcmd.net/v1/info/{appid}", timeout=6)
             if r.status_code == 200:
@@ -666,7 +891,6 @@ class SteamBackend:
         except Exception:
             pass
 
-        # 2. Secours via store.steampowered.com/api/appdetails pour header.jpg
         if "header.jpg" not in resolved:
             try:
                 r = requests.get(f"https://store.steampowered.com/api/appdetails?appids={appid}", timeout=6)
@@ -845,6 +1069,7 @@ class SteamBackend:
         config_dir = user_dir / "config"
         config_dir.mkdir(parents=True, exist_ok=True)
         shortcuts_file = config_dir / "shortcuts.vdf"
+        now_ts = int(time.time())
 
         if shortcuts_file.exists():
             shutil.copy2(shortcuts_file, config_dir / "shortcuts.vdf.bak")
@@ -857,6 +1082,7 @@ class SteamBackend:
         for chunk in text_latin.split("\x02appid\x00")[1:]:
             if len(chunk) >= 4 and re.search(target_esc, chunk, re.IGNORECASE):
                 existing_id = struct.unpack("<I", chunk[:4].encode("latin-1"))[0]
+                SteamBackend.update_last_played_in_localconfig(user_dir, existing_id, now_ts)
                 return existing_id
 
         next_idx = len(re.findall(b"\x02appid\x00", raw))
@@ -885,7 +1111,7 @@ class SteamBackend:
         entry += vdf_int("Devkit", 0)
         entry += vdf_str("DevkitGameID", "")
         entry += vdf_int("DevkitOverrideAppID", 0)
-        entry += vdf_int("LastPlayTime", int(time.time()))
+        entry += vdf_int("LastPlayTime", now_ts)
         entry += vdf_str("FlatpakAppID", "")
 
         entry += b"\x00tags\x00"
@@ -900,14 +1126,40 @@ class SteamBackend:
 
         final_data = raw[:-2] + bytes(entry) + b"\x08\x08"
         shortcuts_file.write_bytes(final_data)
+        SteamBackend.update_last_played_in_localconfig(user_dir, non_steam_id, now_ts)
         return non_steam_id
 
     @staticmethod
+    def find_vrpathreg(steam_path: Path) -> Path | None:
+        """Recherche vrpathreg.exe dans les emplacements standards SteamVR."""
+        candidates = [
+            steam_path / "steamapps" / "common" / "SteamVR" / "bin" / "win64" / "vrpathreg.exe",
+            steam_path / "steamapps" / "common" / "SteamVR" / "bin" / "vrpathreg.exe",
+        ]
+        lib_vdf = steam_path / "steamapps" / "libraryfolders.vdf"
+        if lib_vdf.exists():
+            try:
+                content = lib_vdf.read_text(encoding="utf-8", errors="ignore")
+                for m in re.finditer(r'"path"\s+"([^"]+)"', content):
+                    lib_path = Path(m.group(1).replace("\\\\", "\\"))
+                    candidates.append(lib_path / "steamapps" / "common" / "SteamVR" / "bin" / "win64" / "vrpathreg.exe")
+                    candidates.append(lib_path / "steamapps" / "common" / "SteamVR" / "bin" / "vrpathreg.exe")
+            except OSError:
+                pass
+
+        for c in candidates:
+            if c.exists():
+                return c
+        return None
+
+    @staticmethod
     def register_steamvr_app(steam_path: Path, non_steam_id: int, app_name: str, exe_path: Path):
+        """Enregistre le manifeste OpenVR et met à jour l'horodatage pour remonter dans les jeux récents SteamVR."""
         steam_config_dir = steam_path / "config"
         vrappconfig_dir = steam_config_dir / "vrappconfig"
         vrappconfig_dir.mkdir(parents=True, exist_ok=True)
 
+        now_ts = str(int(time.time()))
         app_key = f"steam.app.{non_steam_id}"
         manifest_file = vrappconfig_dir / f"{app_key}.vrmanifest"
 
@@ -938,9 +1190,11 @@ class SteamBackend:
         vrapp_cfg_file = vrappconfig_dir / f"{app_key}.vrappconfig"
         vrapp_cfg_data = {
             "autolaunch": False,
-            "last_launch_time": "0",
+            "last_launch_time": now_ts,
         }
         vrapp_cfg_file.write_text(json.dumps(vrapp_cfg_data, indent=4), encoding="utf-8")
+
+        manifest_str = str(manifest_file.resolve())
 
         appconfig_file = steam_config_dir / "appconfig.json"
         if appconfig_file.exists():
@@ -955,12 +1209,26 @@ class SteamBackend:
         if not isinstance(manifest_paths, list):
             manifest_paths = []
 
-        manifest_str = str(manifest_file.resolve())
-        normalized_existing = {str(Path(p).resolve()).lower() for p in manifest_paths if isinstance(p, str)}
-        if manifest_str.lower() not in normalized_existing:
-            manifest_paths.append(manifest_str)
-            appconfig["manifest_paths"] = manifest_paths
-            appconfig_file.write_text(json.dumps(appconfig, indent=4, ensure_ascii=False), encoding="utf-8")
+        target_norm = manifest_str.lower()
+        filtered_paths = [
+            p for p in manifest_paths
+            if isinstance(p, str) and str(Path(p).resolve()).lower() != target_norm
+        ]
+        appconfig["manifest_paths"] = [manifest_str, *filtered_paths]
+        appconfig_file.write_text(json.dumps(appconfig, indent=4, ensure_ascii=False), encoding="utf-8")
+
+        vrpathreg = SteamBackend.find_vrpathreg(steam_path)
+        if vrpathreg:
+            try:
+                subprocess.run(
+                    [str(vrpathreg), "addappmanifest", manifest_str],
+                    capture_output=True,
+                    text=True,
+                    timeout=8,
+                    creationflags=subprocess.CREATE_NO_WINDOW,
+                )
+            except Exception:
+                pass
 
 
 class App(ctk.CTk):
@@ -968,18 +1236,21 @@ class App(ctk.CTk):
         super().__init__()
 
         self.lang = detect_system_language()
-        self.geometry("900x840")
-        self.minsize(850, 800)
+        self.geometry("900x850")
+        self.minsize(850, 810)
         self.configure(fg_color=BG_DARK)
 
         self._apply_window_icon()
 
-        # Image transparente 1x1 pour effacer proprement un CTkLabel sans déclencher d'erreur image=None
         blank_pil = Image.new("RGBA", (1, 1), (0, 0, 0, 0))
         self._empty_img = ctk.CTkImage(light_image=blank_pil, dark_image=blank_pil, size=(1, 1))
 
         self.steam_path = SteamBackend.get_steam_path()
         self.user_dir = SteamBackend.get_active_userdata(self.steam_path) if self.steam_path else None
+        self.existing_collections: list[str] = (
+            SteamBackend.get_existing_collections(self.user_dir) if self.user_dir else []
+        )
+
         self.game_dir: Path | None = None
         self.exe_list: list[Path] = []
         self.search_results: list[dict] = []
@@ -989,12 +1260,13 @@ class App(ctk.CTk):
         self.logo_img_ref = None
 
         self.vr_var = ctk.BooleanVar(value=False)
-        self.cloud_fix_var = ctk.BooleanVar(value=False)
+        self.cloud_fix_var = ctk.BooleanVar(value=True)
         self.vr_badge_mode: str | None = None
 
         self._autocomplete_after_id = None
         self._appid_after_id = None
         self._autocomplete_popup: ctk.CTkToplevel | None = None
+        self._collections_popup: ctk.CTkToplevel | None = None
         self._preview_request_id: int = 0
         self._last_loaded_appid: str = ""
         self._programmatic_appid_update: bool = False
@@ -1005,7 +1277,7 @@ class App(ctk.CTk):
         self.after(1500, lambda: self._check_updates(silent=True))
 
         self.bind("<Button-1>", self._on_global_click)
-        self.bind("<Configure>", lambda e: self._close_autocomplete())
+        self.bind("<Configure>", lambda e: self._close_popups())
 
     def t(self, key: str, **kwargs) -> str:
         text = STRINGS.get(self.lang, STRINGS["en"]).get(key, key)
@@ -1171,7 +1443,7 @@ class App(ctk.CTk):
         )
         self.exe_combo.pack(side="left", fill="x", expand=True)
 
-        # --- Carte 2 : Identification Steam, Lancement, Tags, VR & Cloud ---
+        # --- Carte 2 : Identification Steam, Lancement, Collections, VR & Cloud ---
         card_id = ctk.CTkFrame(self, fg_color=CARD_BG, corner_radius=12, border_width=1, border_color=CARD_BORDER)
         card_id.pack(fill="x", padx=24, pady=6)
 
@@ -1254,12 +1526,15 @@ class App(ctk.CTk):
         self.tags_lbl.pack(side="left")
         self.tags_entry = ctk.CTkEntry(
             row_extra,
-            width=190,
+            width=250,
             height=32,
             fg_color=PREVIEW_BG,
             border_color=CARD_BORDER,
         )
         self.tags_entry.pack(side="left")
+        self.tags_entry.bind("<FocusIn>", lambda e: self._show_collections_popup())
+        self.tags_entry.bind("<KeyRelease>", self._on_collections_key_release)
+        self.tags_entry.bind("<Tab>", self._on_collections_tab_key)
 
         row_vr = ctk.CTkFrame(card_id, fg_color="transparent")
         row_vr.pack(fill="x", padx=16, pady=(0, 6))
@@ -1393,10 +1668,99 @@ class App(ctk.CTk):
         self.dev_lbl.pack(side="right")
         self.dev_lbl.bind("<Button-1>", lambda e: webbrowser.open("https://github.com/Jessy-JNKZ"))
 
+    # --- Popup automatique sur le champ Collections (comme Nom dans Steam) ---
+    def _get_filtered_collections(self) -> list[str]:
+        raw = self.tags_entry.get()
+        current_token = raw.split(",")[-1].strip().lower() if "," in raw else raw.strip().lower()
+        existing_tokens = {x.strip().lower() for x in raw.split(",") if x.strip()}
+        if current_token in existing_tokens and "," in raw:
+            existing_tokens.discard(current_token)
+
+        candidates = [
+            c for c in self.existing_collections
+            if c.lower() not in existing_tokens and (not current_token or current_token in c.lower())
+        ]
+        return candidates[:6]
+
+    def _on_collections_key_release(self, event):
+        if event.keysym in {"Return", "Tab", "Escape", "Up", "Down", "Left", "Right", "Shift_L", "Shift_R", "Control_L", "Control_R"}:
+            if event.keysym == "Escape":
+                self._close_collections_popup()
+            return
+        self._show_collections_popup()
+
+    def _on_collections_tab_key(self, event):
+        matches = self._get_filtered_collections()
+        if matches:
+            self._select_collection_suggestion(matches[0])
+            return "break"
+        return None
+
+    def _show_collections_popup(self):
+        matches = self._get_filtered_collections()
+        self._close_collections_popup()
+        if not matches:
+            return
+
+        popup = ctk.CTkToplevel(self)
+        popup.wm_overrideredirect(True)
+        popup.configure(fg_color=CARD_BORDER)
+        popup.attributes("-topmost", True)
+
+        x = self.tags_entry.winfo_rootx()
+        y = self.tags_entry.winfo_rooty() + self.tags_entry.winfo_height() + 2
+        w = max(self.tags_entry.winfo_width(), 220)
+        row_h = 28
+        h = len(matches) * row_h + 4
+        popup.geometry(f"{w}x{h}+{x}+{y}")
+
+        container = ctk.CTkFrame(popup, fg_color="#141923", corner_radius=6)
+        container.pack(fill="both", expand=True, padx=1, pady=1)
+
+        for idx, col_name in enumerate(matches):
+            btn = ctk.CTkButton(
+                container,
+                text=f"  {col_name}",
+                anchor="w",
+                height=row_h - 2,
+                corner_radius=4,
+                font=ctk.CTkFont(size=12),
+                fg_color="#1C2433" if idx == 0 else "transparent",
+                hover_color="#253044",
+                text_color="white",
+                command=lambda name=col_name: self._select_collection_suggestion(name),
+            )
+            btn.pack(fill="x", padx=2, pady=1)
+
+        self._collections_popup = popup
+
+    def _select_collection_suggestion(self, col_name: str):
+        self._close_collections_popup()
+        raw = self.tags_entry.get()
+        if "," in raw:
+            prefix = raw.rsplit(",", 1)[0].strip()
+            combined = f"{prefix}, {col_name}" if prefix else col_name
+        else:
+            combined = col_name
+        self.tags_entry.delete(0, "end")
+        self.tags_entry.insert(0, combined)
+
+    def _close_collections_popup(self):
+        if self._collections_popup is not None:
+            try:
+                self._collections_popup.destroy()
+            except Exception:
+                pass
+            self._collections_popup = None
+
+    def _close_popups(self):
+        self._close_autocomplete()
+        self._close_collections_popup()
+
     # --- Gestion Bilingue FR / EN ---
     def _on_language_switch(self, choice: str):
         self.lang = choice.lower()
-        self._close_autocomplete()
+        self._close_popups()
         self._apply_language()
 
     def _apply_language(self):
@@ -1588,14 +1952,20 @@ class App(ctk.CTk):
             self._autocomplete_popup = None
 
     def _on_global_click(self, event):
+        widget = event.widget
         if self._autocomplete_popup is not None:
             try:
-                widget = event.widget
-                if str(widget).startswith(str(self._autocomplete_popup)) or widget == self.name_entry._entry:
-                    return
+                if not (str(widget).startswith(str(self._autocomplete_popup)) or widget == self.name_entry._entry):
+                    self._close_autocomplete()
             except Exception:
-                pass
-            self._close_autocomplete()
+                self._close_autocomplete()
+
+        if self._collections_popup is not None:
+            try:
+                if not (str(widget).startswith(str(self._collections_popup)) or widget == self.tags_entry._entry):
+                    self._close_collections_popup()
+            except Exception:
+                self._close_collections_popup()
 
     # --- Remplacement manuel d'un visuel au clic ---
     def _pick_custom_artwork(self, index: int):
@@ -1845,7 +2215,6 @@ class App(ctk.CTk):
         self._preview_request_id += 1
         req_id = self._preview_request_id
 
-        # Utilise _empty_img (jamais image=None) pour éviter l'exception interne de CustomTkinter
         for idx, lbl in enumerate(self.preview_labels):
             if not (self.custom_artworks[idx] and self.custom_artworks[idx].exists()):
                 lbl.configure(image=self._empty_img, text=self.t("loading_preview"))
@@ -1915,6 +2284,7 @@ class App(ctk.CTk):
         custom_files = list(self.custom_artworks)
         clienticon_hash = self.cached_clienticon_hash
 
+        self._close_popups()
         self.btn_inject.configure(state="disabled")
         self.status_lbl.configure(text=self.t("status_closing_steam"), text_color=ACCENT_BLUE)
 
@@ -1946,6 +2316,9 @@ class App(ctk.CTk):
                     tags=tags,
                     icon_path=square_ico_path,
                 )
+
+                if tags:
+                    SteamBackend.apply_collections_in_cloudstorage(self.user_dir, tags, non_steam_id=non_steam_id)
 
                 if is_vr:
                     self.after(0, lambda: self.status_lbl.configure(text=self.t("status_registering_vr"), text_color=ACCENT_BLUE))
@@ -1982,17 +2355,31 @@ class App(ctk.CTk):
                 if neutralize_cloud and self.game_dir:
                     SteamBackend.neutralize_steam_appid_txt(self.game_dir)
 
+                updated_cols = SteamBackend.get_existing_collections(self.user_dir)
+
                 self.after(0, lambda: self.status_lbl.configure(text=self.t("status_restarting_steam"), text_color=ACCENT_BLUE))
                 SteamBackend.launch_steam(self.steam_path)
 
-                self.after(0, lambda: self._on_injection_done(app_name, non_steam_id, ok_count, is_vr))
+                self.after(
+                    0,
+                    lambda cols=updated_cols: self._on_injection_done(app_name, non_steam_id, ok_count, is_vr, cols),
+                )
             except Exception as exc:
                 err_msg = str(exc) or f"{type(exc).__name__}"
                 self.after(0, lambda: self._on_injection_error(err_msg))
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _on_injection_done(self, app_name: str, non_steam_id: int, ok_count: int, is_vr: bool):
+    def _on_injection_done(
+        self,
+        app_name: str,
+        non_steam_id: int,
+        ok_count: int,
+        is_vr: bool,
+        updated_cols: list[str] | None = None,
+    ):
+        if updated_cols is not None:
+            self.existing_collections = updated_cols
         self.btn_inject.configure(state="normal")
         vr_txt = " + SteamVR" if is_vr else ""
         self.status_lbl.configure(
