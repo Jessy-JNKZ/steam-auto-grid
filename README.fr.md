@@ -1,22 +1,18 @@
 <div align="center">
-  <img src="./images/icon.png" width="110" alt="Logo Steam Auto-Grid" />
-  <h1>Steam Auto-Grid</h1>
-  <p>
-    <strong>Outil Windows tout-en-un pour ajouter vos jeux non-Steam, générer les manifestes SteamVR, extraire l'icône HD et injecter les 4 jaquettes officielles en un clic.</strong>
-  </p>
 
-  <p>
-    <a href="https://github.com/Jessy-JNKZ/steam-auto-grid/releases/latest">
-      <img src="https://img.shields.io/github/v/release/Jessy-JNKZ/steam-auto-grid?style=for-the-badge&color=00FF38&labelColor=11151C&label=Version" alt="Dernière version" />
-    </a>
-    <img src="https://img.shields.io/badge/Plateforme-Windows%2010%20%2F%2011-00A8FF?style=for-the-badge&labelColor=11151C" alt="Windows 10 / 11" />
-    <img src="https://img.shields.io/badge/Python-3.10%2B-FF8C00?style=for-the-badge&labelColor=11151C" alt="Python 3.10+" />
-    <img src="https://img.shields.io/github/license/Jessy-JNKZ/steam-auto-grid?style=for-the-badge&color=A820FF&labelColor=11151C" alt="Licence" />
-  </p>
+<img src="images/icon.png" alt="Logo Steam Auto-Grid" width="130" />
 
-  <p>
-    <strong>🇫🇷 Français</strong> • <a href="README.md">🇬🇧 Read in English</a> • <a href="https://github.com/Jessy-JNKZ/steam-auto-grid/releases">📥 Télécharger (.exe)</a>
-  </p>
+# Steam Auto-Grid
+
+**Outil Windows tout-en-un pour ajouter vos jeux non-Steam, générer les manifestes SteamVR, extraire l'icône HD et injecter les 4 jaquettes officielles en un clic.**
+
+[![Release](https://img.shields.io/github/v/release/Jessy-JNKZ/steam-auto-grid?style=for-the-badge&color=00FF38&labelColor=11151C&label=Release)](https://github.com/Jessy-JNKZ/steam-auto-grid/releases/latest)
+[![Plateforme](https://img.shields.io/badge/Plateforme-Windows%2010%20%2F%2011-00A8FF?style=for-the-badge&labelColor=11151C&logo=windows&logoColor=white)](https://github.com/Jessy-JNKZ/steam-auto-grid)
+[![Python](https://img.shields.io/badge/Python-3.10%2B-FF8C00?style=for-the-badge&labelColor=11151C&logo=python&logoColor=white)](https://www.python.org/)
+[![Licence](https://img.shields.io/github/license/Jessy-JNKZ/steam-auto-grid?style=for-the-badge&color=A820FF&labelColor=11151C&label=Licence)](LICENSE)
+
+[🇬🇧 English](README.md) • 🇫🇷 **Français** • [📥 Télécharger (.exe)](https://github.com/Jessy-JNKZ/steam-auto-grid/releases/latest)
+
 </div>
 
 ---
