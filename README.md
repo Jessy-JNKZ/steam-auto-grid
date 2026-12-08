@@ -2,7 +2,7 @@
   <img src="./images/icon.png" width="110" alt="Steam Auto-Grid Logo" />
   <h1>Steam Auto-Grid</h1>
   <p>
-    <strong>One-click Non-Steam game library injector, SteamVR manifest generator &amp; official artwork downloader for Windows.</strong>
+    <strong>One-click Non-Steam game library injector, SteamVR manifest generator, square icon extractor &amp; official artwork downloader for Windows.</strong>
   </p>
 
   <p>
@@ -29,22 +29,30 @@
 
 ## ✨ Key Features
 
+- **🌐 Bilingual Interface (FR / EN):** Automatically detects your Windows display language at startup with a live `FR | EN` switcher in the top bar.
 - **🔍 Automatic Steam & Profile Detection:** Locates your Steam installation path and active user account (`userdata`) directly via the Windows Registry.
-- **🎯 Smart Game Folder Scanner:** Automatically identifies the main executable (filtering out uninstallers and redistributables) and detects the official Steam AppID from local files (`steam_appid.txt`, `.ini`) or via the Steam Store Search API.
+- **🎯 Smart Game Folder Scanner:**
+  - Automatically identifies the main executable (filtering out uninstallers, redistributables, and `Steam-Auto-Grid.exe` itself).
+  - Detects the official Steam AppID from local files (`steam_appid.txt`, `steam_appid.txt.bak`, `.ini`) or via live Steam Store autocomplete and search.
+- **📂 Collections, Launch Options & Recent Games Sync:**
+  - Autocomplete popup for existing Steam user collections (`cloud-storage-namespace-1.json`) or instant creation of new collections.
+  - Updates `LastPlayed` in `localconfig.vdf` so newly injected games appear at the top of your **Recent Games**.
+  - Optional **`steam_appid.txt` neutralization (`.bak`)** to prevent duplicate *"Purchase"* entries and Steam Cloud sync errors.
 - **🥽 Native SteamVR Library Integration (`OpenVR`):**
   - Detects VR runtimes (`openvr_api.dll`, `openxr_loader.dll`, `OVRPlugin.dll`, `OpenVR`/`Oculus` folders) and official Steam Store VR categories (*VR Only* / *VR Supported*).
-  - Enables `OpenVR = 1` in `shortcuts.vdf`, generates `steam.app.<id>.vrmanifest` & `.vrappconfig`, and registers the app in `Steam\config\appconfig.json` so your game appears directly inside your VR headset dashboard.
-- **🖼️ Live 4-Asset Grid Preview & Injection:** Fetches and previews all 4 official Steam grid artworks before injecting them into `config\grid\`:
+  - Enables `OpenVR = 1` in `shortcuts.vdf`, generates `steam.app.<id>.vrmanifest` & `.vrappconfig`, and registers the app via `vrpathreg.exe` and `Steam\config\appconfig.json` so your game appears directly inside your VR headset dashboard.
+- **🖼️ Live 5-Asset Grid & Icon Preview (Click-to-Customize):** Fetches and previews all 4 Steam grid artworks plus the high-resolution square icon before injecting them into `config\grid\`. Click any frame to pick a local image (`.png`, `.jpg`, `.webp`, `.ico`) or extract an icon directly from any `.exe`:
 
-| Color Code | Artwork Type | Target Filename | Resolution / Format |
+| Color Code | Asset Type | Target Filename | Resolution / Format & Fallback |
 | :---: | :--- | :--- | :--- |
 | 🟦 **Blue** | **Library Cover** | `<appid>p.jpg` | `600x900` Vertical Poster |
-| 🟩 **Green** | **Hero Banner** | `<appid>_hero.jpg` | `1920x620` Background Banner |
-| 🟧 **Orange** | **Transparent Logo** | `<appid>_logo.png` | Transparent `PNG` Overlay |
+| 🟩 **Green** | **Hero Banner** | `<appid>_hero.jpg` | `1920x620` Background Banner (Store screenshot / SteamGridDB / auto fallback) |
+| 🟧 **Orange** | **Transparent Logo** | `<appid>_logo.png` | Transparent `PNG` Overlay (Steam / SteamGridDB / auto-generated fallback) |
 | 🟪 **Purple** | **Header Capsule** | `<appid>.jpg` | `460x215` Recent Games Grid |
+| 🩵 **Cyan** | **Square Icon** | `<appid>_icon.ico` & `_icon.jpg` | Multi-size `ICO` (Steam CDN → `.exe` → Parent mod folder `.exe` → SteamGridDB) |
 
-- **🔄 Built-in Auto-Updater:** Checks GitHub Releases silently at startup (or on-demand via the top bar button) and updates `Steam-Auto-Grid.exe` in-place automatically.
-- **🛡️ Safe `shortcuts.vdf` Injection:** Creates an automatic `shortcuts.vdf.bak` backup, safely closes Steam & SteamVR (with automatic UAC elevation if needed), prevents duplicate entries, and relaunches Steam automatically.
+- **🔄 Hardened Built-in Auto-Updater:** Checks GitHub Releases silently at startup (or on-demand via the top bar button) and safely updates `Steam-Auto-Grid.exe` in-place.
+- **🛡️ Safe `shortcuts.vdf` Injection:** Creates automatic `.bak` backups (`shortcuts.vdf.bak`, `localconfig.vdf.bak`, `cloud-storage-namespace-1.json.bak`), safely closes Steam & SteamVR (with automatic UAC elevation if needed), prevents duplicate entries, and relaunches Steam automatically.
 
 ---
 
@@ -52,8 +60,10 @@
 
 1. Download **`Steam-Auto-Grid.exe`** from the [**Releases**](https://github.com/Jessy-JNKZ/steam-auto-grid/releases/latest) page.
 2. Run the executable anywhere (or drop it directly into a game's root folder for instant auto-detection).
-3. Verify the game name, AppID, VR toggle, and 4 artwork previews.
-4. Click **`AJOUTER À STEAM & INJECTER LES IMAGES`** — Steam will restart automatically with your game and artwork ready.
+3. Verify the game name, AppID, launch options, collections, VR toggle, and the 5 artwork/icon previews (click any preview card to override it locally).
+4. Click **`ADD TO STEAM & INJECT ARTWORKS`** — Steam will restart automatically with your game, icon, and artwork ready.
+
+*(Optional)* To enable automatic **SteamGridDB** fallbacks for missing Heroes, Logos, or Icons, set the `STEAMGRIDDB_API_KEY` environment variable or place a `config.json` file next to the executable containing `{"steamgriddb_api_key": "YOUR_KEY"}`.
 
 ---
 
